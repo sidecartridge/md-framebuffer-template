@@ -1,6 +1,5 @@
 ; Firmware loader from cartridge
 ; (C) 2023-2025 by Diego Parrilla
-; Copyright (C) 2026 Neil Rackett
 ; License: GPL v3
 
 ; Some technical info about the header format https://www.atari-forum.com/viewtopic.php?t=14086
@@ -64,8 +63,8 @@ APP_TERMINAL_START   		equ $0 ; Start terminal command
 APP_TERMINAL_KEYSTROKE 		equ $1 ; Keystroke command
 
 _dskbufp                equ $4c6                            ; Address of the disk buffer pointer
-; _p_cookies ($5a0) lives in inc/sidecart_functions.s (also used by
-; that file's detect_hw).
+; _p_cookies ($5a0) lives in inc/sidecart_macros.s (find_cookie; also used
+; by inc/sidecart_functions.s's detect_hw).
 
 
 	include inc/sidecart_macros.s
@@ -97,17 +96,7 @@ get_rez				macro
 ; Otherwise it is Getrez. Result in D0; uses D0-D2/A0-A2 like any XBIOS
 ; call. Supervisor mode only: it reads the cookie jar pointer at $5A0.
 get_rez_checked		macro
-					move.l $5a0.w, d0	; _p_cookies
-					beq.s .\@getrez		; no cookie jar: an ST
-					move.l d0, a0
-.\@find_vdo:
-					move.l (a0)+, d0
-					beq.s .\@getrez		; end of the jar, no _VDO
-					cmp.l #'_VDO', d0
-					beq.s .\@found_vdo
-					addq.l #4, a0
-					bra.s .\@find_vdo
-.\@found_vdo:
+					find_cookie '_VDO', d0, .\@getrez	; no jar or no _VDO: an ST
 					cmp.w #3, (a0)		; $0003xxxx: Falcon VIDEL
 					bne.s .\@getrez
 					move.w #-1, -(sp)
@@ -241,8 +230,6 @@ pre_auto:
 	; Copy the code out of the ROM to avoid unstable behavior
     move.l #end_rom_code - start_rom_code, d6
     lea start_rom_code, a1    ; a1 points to the start of the code in ROM
-    addq.l #3, d6			; round up: a size that is not a whole
-    						; number of longs must not lose its tail
     lsr.w #2, d6
     subq #1, d6
 .copy_rom_code:

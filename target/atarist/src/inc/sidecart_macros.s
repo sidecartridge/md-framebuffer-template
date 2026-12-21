@@ -2,6 +2,28 @@
 
 ; Macros
 
+_p_cookies          equ $5a0    ; pointer to the system Cookie-Jar, 0 on TOS 1.0x
+
+; Find a cookie in the system Cookie-Jar. Supervisor mode only: it reads
+; _p_cookies.
+; /1 : The cookie's name, e.g. '_SND'
+; /2 : A data register to scan with (its value is lost)
+; /3 : Where to go (a short branch) when there is no jar or no such cookie
+; Found: A0 points to the cookie's value
+find_cookie         macro
+                    move.l  _p_cookies.w, \2
+                    beq.s   \3
+                    movea.l \2, a0
+.\@next_cookie:
+                    move.l  (a0)+, \2
+                    beq.s   \3                           ; end of the jar
+                    cmpi.l  #\1, \2
+                    beq.s   .\@found_cookie
+                    addq.w  #4, a0                       ; skip its value
+                    bra.s   .\@next_cookie
+.\@found_cookie:
+                    endm
+
 ; Send a synchronous command to the Multi-device passing arguments in the Dx registers
 ; /1 : The command code
 ; /2 : The payload size (even number always)

@@ -132,7 +132,7 @@ until the ST runs the app, never while it does), the keyboard ACIA's overruns, t
 the mouse and joystick packets decoded, the decoder's resyncs and how many were byte-count
 mismatches, the IKBD's restarts (a keyboard plugged back in), the ROM3 ring's overruns, the
 VBLs of sound written, late (`audioLateSlices`) and underrun (`audioUnderruns`), and the audio
-output (`audioOutput`: 1 the YM, 2 the STE's DMA chip). `--watch SECONDS`
+output (`audioOutput`: 1 the YM, 2 the DMA sound chip). `--watch SECONDS`
 prints what changed, with the frame, blit, audio slice and IKBD byte rates: frames and blits run
 at 50 a second while the ST runs the app and the app publishes every frame (a mouse moved fast
 costs the ST some: see CLAUDE.md, "The ST's budget"); audio slices run at 50 a second whatever the

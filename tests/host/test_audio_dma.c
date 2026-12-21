@@ -38,12 +38,10 @@ static repeating_timer_t *writer;
 static int dma_report = -1;   /* the latest DMA position report */
 static int slice_report = -1; /* the latest audio slice report */
 static uint32_t hellos;
-static uint8_t machine;
 static uint8_t features;
 
 uint32_t time_us_32(void) { return now_us; }
 uint32_t st_session_hellos(void) { return hellos; }
-uint8_t st_session_machine(void) { return machine; }
 uint8_t st_session_features(void) { return features; }
 
 bool add_repeating_timer_us(int64_t delay_us, repeating_timer_callback_t callback,
@@ -100,15 +98,14 @@ static uint32_t st_vbl;
 static int8_t played[400000];
 static uint32_t n_played;
 
-/* A boot of the ST: hello, then its features a pass of the main loop later
- * (the _SND cookie reports DMA sound on every family but the ST's), ring
- * cleared, the chip restarted. */
-static void st_boot(uint8_t m) {
-  machine = m;
+/* A boot of the ST, with the DMA sound chip or without: hello, then its
+ * features a pass of the main loop later, ring cleared, the chip
+ * restarted. */
+static void st_boot(bool dma_sound) {
   features = 0; /* the hello clears the last session's */
   hellos++;
   audio_render_frame(); /* the RP sees the hello */
-  features = (m >> 4) != 0u ? CART_ST_FEATURE_DMA_SOUND : 0u;
+  features = dma_sound ? CART_ST_FEATURE_DMA_SOUND : 0u;
   audio_render_frame(); /* and what the ST has */
   memset(ring, 0, sizeof ring);
   chip_q16 = 0;
@@ -203,22 +200,22 @@ static uint32_t follows(uint32_t at, uint32_t k, bool holds, uint32_t *repeats) 
 /* A new session with `source` installed: no source across the boot (a
  * source keeps what it put in the FIFO), then the main loop's top-up, as
  * an app's loop runs long before the ST first reports. */
-static void boot_with(uint8_t m, void (*source)(void)) {
+static void boot_with(bool dma_sound, void (*source)(void)) {
   audio_set_fill_callback(NULL);
   n_played = 0;
-  st_boot(m);
+  st_boot(dma_sound);
   source();
   audio_render_frame();
 }
 
 static void pattern_source(void) { audio_play_pcm_loop(pattern, PATTERN, AUDIO_DMA_RATE_HZ); }
 
-static void start(uint8_t m) { boot_with(m, pattern_source); }
+static void start(bool dma_sound) { boot_with(dma_sound, pattern_source); }
 
 /* --- The cases -------------------------------------------------------------------- */
 
 static void test_steady(void) {
-  start(0x11);
+  start(true);
   CHECK_EQ(audioOutput, 2);
   CHECK(audio_uses_dma());
   uint32_t late0 = audioLateSlices, under0 = audioUnderruns;
@@ -234,7 +231,7 @@ static void test_steady(void) {
 /* The main loop away for three VBLs every so often: the FIFO and the
  * samples written ahead cover it. */
 static void test_stalls_covered(void) {
-  start(0x11);
+  start(true);
   uint32_t under0 = audioUnderruns;
   for (int i = 0; i < 1000; i++) frame(i % 25 >= 3 || i < 25, false);
   uint32_t s = first_sound(0), repeats;
@@ -245,7 +242,7 @@ static void test_stalls_covered(void) {
 /* Away for ten VBLs: the last sample is held, counted, and the source goes
  * on where it was. */
 static void test_long_stall(void) {
-  start(0x11);
+  start(true);
   uint32_t under0 = audioUnderruns;
   for (int i = 0; i < 400; i++) frame(i < 100 || i >= 110, false);
   uint32_t s = first_sound(0), repeats;
@@ -256,7 +253,7 @@ static void test_long_stall(void) {
 
 /* A blit that overran: the ST misses one copy; three VBLs of lead cover it. */
 static void test_missed_copy(void) {
-  start(0x11);
+  start(true);
   uint32_t late0 = audioLateSlices;
   for (int i = 0; i < 600; i++) frame(true, i % 50 == 25);
   uint32_t s = first_sound(0), repeats;
@@ -267,7 +264,7 @@ static void test_missed_copy(void) {
 /* The ST resets: its reports stop, then a hello and a new ring. The sound
  * comes back, in order, with nothing counted late. */
 static void test_st_reset(void) {
-  start(0x11);
+  start(true);
   for (int i = 0; i < 200; i++) frame(true, false);
   uint32_t late0 = audioLateSlices;
   /* 300 ms of reboot: no reports, the chip silent. */
@@ -277,7 +274,7 @@ static void test_st_reset(void) {
     audio_render_frame();
   }
   uint32_t before = n_played;
-  st_boot(0x11);
+  st_boot(true);
   for (int i = 0; i < 300; i++) frame(true, false);
   uint32_t s = first_sound(before);
   CHECK(s - before < FIVE_VBLS);
@@ -310,7 +307,7 @@ static void test_ym_source_on_dma(void) {
     ym_const[i] = 4;
     ym_const[i + 1] = 9;
   }
-  boot_with(0x11, ym_const_source);
+  boot_with(true, ym_const_source);
   for (int i = 0; i < 100; i++) frame(true, false);
   uint32_t s = first_sound(0);
   bool all = s < n_played;
@@ -332,7 +329,7 @@ static void test_ym_source_on_dma(void) {
     }
   }
   n_ramp = n;
-  boot_with(0x11, ym_ramp_source);
+  boot_with(true, ym_ramp_source);
   for (int i = 0; i < 100; i++) frame(true, false);
   /* Somewhere a full rise plays: from the end of the -126 step up to -30,
    * never falling on the way. */
@@ -353,7 +350,7 @@ static void pattern_ym_rate_source(void) {
 }
 
 static void test_pcm_source_on_ym(void) {
-  boot_with(0x00, pattern_ym_rate_source);
+  boot_with(false, pattern_ym_rate_source);
   CHECK_EQ(audioOutput, 1);
   CHECK(!audio_uses_dma());
   const uint8_t *buf = cart_buffer();
@@ -391,22 +388,20 @@ static void test_pcm_source_on_ym(void) {
 }
 
 /* The app keeps to the YM: the word the ST reads says so, and the next
- * hello on an STE picks the YM; back to the DMA chip after. */
+ * hello of an ST with the DMA chip picks the YM; back to the chip after. */
 static void test_prefer_ym(void) {
   volatile uint16_t *out = (volatile uint16_t *)((uint8_t *)__rom_in_ram_start__ +
                                                  CART_AUDIO_OUT_OFFSET);
   audio_prefer_ym(true);
   CHECK_EQ(*out, CART_AUDIO_OUT_YM);
-  st_boot(0x10);
+  st_boot(true);
   CHECK_EQ(audioOutput, 1);
   audio_prefer_ym(false);
   CHECK_EQ(*out, CART_AUDIO_OUT_AUTO);
   CHECK_EQ(audioOutput, 1); /* until the ST boots again */
-  st_boot(0x10);
+  st_boot(true);
   CHECK_EQ(audioOutput, 2);
-  st_boot(0x20);            /* a TT has the chip too */
-  CHECK_EQ(audioOutput, 2);
-  st_boot(0x00);            /* a plain ST: the YM */
+  st_boot(false);           /* no DMA sound chip: the YM */
   CHECK_EQ(audioOutput, 1);
 }
 
@@ -418,7 +413,7 @@ static void flat_source(void) { audio_play_pcm_loop(flat, sizeof flat, 6258); }
 
 static void test_resampling(void) {
   memset(flat, 55, sizeof flat);
-  boot_with(0x11, flat_source);
+  boot_with(true, flat_source);
   for (int i = 0; i < 60; i++) frame(true, false);
   uint32_t s = first_sound(0);
   bool all = s < n_played;

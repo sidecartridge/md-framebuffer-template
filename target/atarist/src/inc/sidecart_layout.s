@@ -55,7 +55,7 @@ IKBD_OUT_BUSY_BIT       equ 15
 PALETTE_ADDR            equ (SHARED_BLOCK_ADDR + $40)                  ; $FA4040
 PALETTE_SIZE            equ 32                                         ; 16 words
 
-; Audio, two ways. On an STE or a Mega STE the DMA sound chip plays 8-bit
+; Audio, two ways. Where the ST has one, the DMA sound chip plays 8-bit
 ; samples at the profile's rate from a ring in ST RAM (userfw's UFW_DMA_RING), which
 ; userfw fills every VBL from the audio buffer, its mirror: the ST reports
 ; where the chip plays (DMA_POS_WINDOW), copies the mirror from its last copy

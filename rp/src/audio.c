@@ -375,8 +375,8 @@ static void select_output(uint8_t dma_sound) {
   __dmb();
   s_out = out;
   audioOutput = out == AUDIO_OUT_DMA ? 2u : 1u;
-  DPRINTF("audio: machine $%02X, %s, %u Hz (%s)\n",
-          (unsigned)st_session_machine(),
+  DPRINTF("audio: DMA sound chip %s, %s, %u Hz (%s)\n",
+          dma_sound != 0u ? "reported" : "not reported",
           out == AUDIO_OUT_DMA ? "DMA sound" : "YM",
           (unsigned)(out == AUDIO_OUT_DMA ? PROFILE_DMA_RATE_HZ
                                           : AUDIO_NATIVE_RATE_HZ),

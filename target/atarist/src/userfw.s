@@ -46,6 +46,8 @@
 ; VBLSYNC_ADDR...), shared with main.s and checked against the RP's
 ; cart_shared.h.
 	include inc/sidecart_layout.s
+; find_cookie (and _p_cookies).
+	include inc/sidecart_macros.s
 
 ; Atari ST shifter video base registers (68000-compatible, present
 ; on every ST/STE/MegaSTE/TT/Falcon). Only HIGH+MID are written;
@@ -478,7 +480,6 @@ MFP_GPIP4_BIT         equ 6          ; IERB / IMRB bit of the ACIA interrupt
 ; ROM3 reads, the TOS version's two bytes then the machine; on the hello the
 ; RP writes CMD_NOP to the sentinel and starts its session over. Windows and
 ; the machine byte: see cart_shared.h and st_session.h.
-P_COOKIES             equ $5A0        ; _p_cookies: the cookie jar, 0 on TOS 1.0x
 RESET_VECTOR_HI       equ $4          ; high word of the reset PC: $00FC on a 192 KB TOS
 TOS_ROM_192K          equ $FC0000     ; TOS header (version word at +2), 192 KB TOS
 TOS_ROM_256K          equ $E00000     ; TOS header, 256 KB TOS and later
@@ -527,18 +528,8 @@ userfw:
     tst.b   (a0, d1.w)
     lea     ST_TOS_LO_WINDOW, a0
     tst.b   (a0, d0.w)
-    moveq   #0, d0                        ; no cookie jar: an ST
-    move.l  P_COOKIES.w, d1
-    beq.s   .hello_send
-    movea.l d1, a0
-.hello_cookie:
-    move.l  (a0)+, d1
-    beq.s   .hello_send                   ; end of the jar, no _MCH: an ST
-    cmpi.l  #'_MCH', d1
-    beq.s   .hello_mch
-    addq.w  #4, a0
-    bra.s   .hello_cookie
-.hello_mch:
+    moveq   #0, d0                        ; no cookie jar or no _MCH: an ST
+    find_cookie '_MCH', d1, .hello_send
     move.l  (a0), d1                      ; $000F00mm: F family, mm $10 on a Mega STE
     move.l  d1, d0
     swap    d0
@@ -572,17 +563,7 @@ userfw:
 .no_blitter:
     move.w  d1, UFW_HAS_BLITTER
     clr.w   UFW_HAS_DMA_SOUND
-    move.l  P_COOKIES.w, d0
-    beq.s   .snd_done
-    movea.l d0, a0
-.snd_cookie:
-    move.l  (a0)+, d0
-    beq.s   .snd_done                     ; end of the jar, no _SND
-    cmpi.l  #'_SND', d0
-    beq.s   .snd_found
-    addq.w  #4, a0
-    bra.s   .snd_cookie
-.snd_found:
+    find_cookie '_SND', d0, .snd_done
     btst    #SND_COOKIE_DMA_BIT, 3(a0)    ; the value's low byte
     beq.s   .snd_done
     move.w  #ST_FEATURE_DMA_SOUND, UFW_HAS_DMA_SOUND
