@@ -13,6 +13,8 @@
   DMA path and a TT played through the YM. The ST reports the chip to the RP with its other
   features (`CART_ST_FEATURE_DMA_SOUND`, `st_session_features()`). Not yet run on a TT or a
   Falcon.
+- A TT's internal speaker is off while the app runs, and back as TOS had it on the way out
+  to GEM.
 
 ## v1.1.0 (2026-09-30)
 

@@ -376,6 +376,10 @@ audio_set_pcm_callback(my_pcm, AUDIO_DMA_RATE_HZ);
 `audio_prefer_ym(true)` keeps an STE on the YM from its next boot;
 `audio_uses_dma()` says which output plays.
 
+On a TT the internal speaker is off while your app runs (the sound goes
+to the TT's audio outputs) and comes back as TOS had it on the way out to
+GEM.
+
 ### Generate audio live (callback)
 
 For dynamic sound in YM pairs, install a fill callback. The library asks it

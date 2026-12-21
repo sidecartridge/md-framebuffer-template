@@ -131,6 +131,10 @@ UFW_VBL_COUNT         equ $00077F90          ; word
 UFW_FRAME_VBL         equ $00077F92          ; word
 ; The stopwatch's wraps (TIME_STUDY).
 UFW_SW_WRAPS          equ $00077F94          ; word
+; A TT ($FF, else 0): its internal speaker is off while userfw runs (see
+; YM_PORTA_TT_SPEAKER), and the YM's port A as TOS left it.
+UFW_TT                equ $00077F96          ; byte
+UFW_SPK_PORTA         equ $00077F97          ; byte (bit 6 put back on exit)
 UFW_VBL_VEC_SAVE      equ $00077FE0          ; longword: TOS VBL vector ($70)
 UFW_PHYSBASE_SAVE     equ $00077FE8          ; longword: XBIOS Physbase result
 UFW_SCREEN_PAGE       equ $00077FEC          ; longword: current draw page address
@@ -292,6 +296,9 @@ YM_DATA               equ $FFFF8802
 YM_REG_MIXER          equ 7                  ; tone+noise enables
 YM_REG_CHA_VOL        equ 8                  ; channel A volume (low 4 bits)
 YM_REG_CHB_VOL        equ 9                  ; channel B volume (low 4 bits)
+YM_REG_PORT_A         equ 14                 ; I/O port A: floppy selects, RTS/DTR, printer strobe, bits 6/7 per machine
+YM_PORTA_TT_SPEAKER   equ 6                  ; TT: set = internal speaker off; TOS leaves it clear (on)
+MACHINE_FAMILY_TT     equ 2                  ; the hello byte's family (_MCH's high word): a TT
 YM_MIXER_DAC_CHA      equ $FE                ; tone A enabled, all other tones/noise off, ports out
 YM_MIXER_DAC_AB       equ $FC                ; tones A AND B enabled, tone C off, all noise off, ports out (Ghostbusters dual-channel fake DAC)
 
@@ -542,6 +549,11 @@ userfw:
     lea     ST_HELLO_WINDOW, a0
     tst.b   (a0, d0.w)
 
+    ; A TT? Its internal speaker goes off below, and back on the way out.
+    lsr.w   #4, d0                        ; the family
+    cmpi.w  #MACHINE_FAMILY_TT, d0
+    seq     UFW_TT
+
     ; Save the original screen base so we can restore it on ESC exit.
     move.w  #2, -(sp)                ; XBIOS Physbase
     trap    #14
@@ -675,6 +687,22 @@ userfw:
     move.b  #ACIA_MIDI_CTRL_OFF, ACIA_MIDI_CTRL.w
     bset    #MFP_GPIP4_BIT, MFP_IERB.w
     bset    #MFP_GPIP4_BIT, MFP_IMRB.w
+
+    ; A TT: its internal speaker off while userfw runs, as MD/DOOM,
+    ; MD/Speccy, MD/Lynx, MD/MJPEG and Booster's own screen have it. Setting
+    ; bit 6 of the YM's port A switches it off; TOS leaves it clear, with
+    ; the speaker on. Port A is kept as TOS left it, so the exit can put the
+    ; speaker back the way it found it; its other bits (the floppy selects,
+    ; the printer strobe, RTS/DTR, the LAN select) are written back as read.
+    ; SR is IPL 7 here, and the YM init below latches reg 8 last.
+    tst.b   UFW_TT
+    beq.s   .spk_off
+    move.b  #YM_REG_PORT_A, YM_SELECT.w
+    move.b  YM_SELECT.w, d0               ; a read of the select register reads the latched one
+    move.b  d0, UFW_SPK_PORTA
+    bset    #YM_PORTA_TT_SPEAKER, d0
+    move.b  d0, YM_DATA.w
+.spk_off:
 
     ; --- YM2149 init: ch A + ch B as Ghostbusters dual-channel DAC
     ; Enable tones on BOTH ch A and ch B (mixer bits 0,1 = 0). Tone
@@ -1129,6 +1157,20 @@ userfw:
     beq.s   .exit_sound
     clr.b   DMA_SND_CTRL.w
 .exit_sound:
+
+    ; A TT: its internal speaker back as TOS had it. Only bit 6: the rest
+    ; of port A (the floppy selects among them) is left as it now stands.
+    tst.b   UFW_TT
+    beq.s   .spk_restored
+    move.b  #YM_REG_PORT_A, YM_SELECT.w
+    move.b  YM_SELECT.w, d1
+    bclr    #YM_PORTA_TT_SPEAKER, d1
+    btst    #YM_PORTA_TT_SPEAKER, UFW_SPK_PORTA
+    beq.s   .spk_restore
+    bset    #YM_PORTA_TT_SPEAKER, d1
+.spk_restore:
+    move.b  d1, YM_DATA.w
+.spk_restored:
 
     ; Recompute the save-area pointer from UFW_PHYSBASE_SAVE in
     ; case anything clobbered A5 during the run.
