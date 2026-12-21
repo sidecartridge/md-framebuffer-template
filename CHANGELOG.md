@@ -11,10 +11,11 @@
 - The DMA sound chip plays on every machine that has one, as its `_SND` cookie reports: a TT
   and a Falcon as well as an STE and a Mega STE. Before, only the STE family (`_MCH`) took the
   DMA path and a TT played through the YM. The ST reports the chip to the RP with its other
-  features (`CART_ST_FEATURE_DMA_SOUND`, `st_session_features()`). Not yet run on a TT or a
-  Falcon.
+  features (`CART_ST_FEATURE_DMA_SOUND`, `st_session_features()`). Tested as working on TT.
 - A TT's internal speaker is off while the app runs, and back as TOS had it on the way out
   to GEM.
+- The demo menu's readout (the `D` key) also says which output plays the sound: `SND DMA` or
+  `SND YM`.
 
 ## v1.1.0 (2026-09-30)
 
