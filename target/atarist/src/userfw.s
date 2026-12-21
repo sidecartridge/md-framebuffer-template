@@ -46,6 +46,8 @@
 ; VBLSYNC_ADDR...), shared with main.s and checked against the RP's
 ; cart_shared.h.
 	include inc/sidecart_layout.s
+; find_cookie (and _p_cookies).
+	include inc/sidecart_macros.s
 
 ; Atari ST shifter video base registers (68000-compatible, present
 ; on every ST/STE/MegaSTE/TT/Falcon). Only HIGH+MID are written;
@@ -110,10 +112,10 @@ STUDY_POINT macro
 ; UFW_RESET_STUB: .cold_reset copies userfw_reset_stub here and runs it,
 ; so the ST's last instructions before its cold reset come from RAM.
 UFW_RESET_STUB        equ $00077F00          ; up to $77F7F
-; The machine from the hello (family in bits 7..4), whether the DMA sound
-; chip plays (-1) or Timer-B and the YM (0), and where the last copy into
-; the DMA ring ended (see AUDIO_BUFFER_ADDR, UFW_DMA_RING).
-UFW_MACHINE           equ $00077F80          ; word
+; The DMA sound chip found at boot (the _SND cookie): non-zero, else 0.
+; Whether it plays (-1) or Timer-B and the YM (0), and where the last copy
+; into the DMA ring ended (see AUDIO_BUFFER_ADDR, UFW_DMA_RING).
+UFW_HAS_DMA_SOUND     equ $00077F80          ; word
 UFW_AUDIO_DMA         equ $00077F82          ; word
 UFW_DMA_FRONT         equ $00077F84          ; word: an offset in the ring
 ; A blitter found at boot (XBIOS Blitmode): 1, else 0 (see BLIT_MODE_ADDR).
@@ -129,6 +131,10 @@ UFW_VBL_COUNT         equ $00077F90          ; word
 UFW_FRAME_VBL         equ $00077F92          ; word
 ; The stopwatch's wraps (TIME_STUDY).
 UFW_SW_WRAPS          equ $00077F94          ; word
+; A TT ($FF, else 0): its internal speaker is off while userfw runs (see
+; YM_PORTA_TT_SPEAKER), and the YM's port A as TOS left it.
+UFW_TT                equ $00077F96          ; byte
+UFW_SPK_PORTA         equ $00077F97          ; byte (bit 6 put back on exit)
 UFW_VBL_VEC_SAVE      equ $00077FE0          ; longword: TOS VBL vector ($70)
 UFW_PHYSBASE_SAVE     equ $00077FE8          ; longword: XBIOS Physbase result
 UFW_SCREEN_PAGE       equ $00077FEC          ; longword: current draw page address
@@ -290,6 +296,9 @@ YM_DATA               equ $FFFF8802
 YM_REG_MIXER          equ 7                  ; tone+noise enables
 YM_REG_CHA_VOL        equ 8                  ; channel A volume (low 4 bits)
 YM_REG_CHB_VOL        equ 9                  ; channel B volume (low 4 bits)
+YM_REG_PORT_A         equ 14                 ; I/O port A: floppy selects, RTS/DTR, printer strobe, bits 6/7 per machine
+YM_PORTA_TT_SPEAKER   equ 6                  ; TT: set = internal speaker off; TOS leaves it clear (on)
+MACHINE_FAMILY_TT     equ 2                  ; the hello byte's family (_MCH's high word): a TT
 YM_MIXER_DAC_CHA      equ $FE                ; tone A enabled, all other tones/noise off, ports out
 YM_MIXER_DAC_AB       equ $FC                ; tones A AND B enabled, tone C off, all noise off, ports out (Ghostbusters dual-channel fake DAC)
 
@@ -369,7 +378,8 @@ MFP_TBDR              equ $FFFFFA21          ; Timer-B data register (8-bit coun
 ; tests/host/test_layout.py checks that those places agree.
 TIMERB_PRESCALER      equ 1                  ; /4 (delay mode)
 
-; STE / Mega STE DMA sound. The chip plays 8-bit samples from ST RAM only,
+; DMA sound (an STE, a Mega STE, a TT, a Falcon: every machine whose _SND
+; cookie reports it). The chip plays 8-bit samples from ST RAM only,
 ; so userfw keeps a ring of AUDIO_DMA_RING_BYTES there, the second use of
 ; Atari RAM after the screen pages and on the same assumption: the 4 KB just
 ; below screen page A. The chip loops over it mono, at the profile's rate
@@ -384,7 +394,7 @@ DMA_SND_END           equ $FFFF890F          ; frame end: high, mid (+2), low (+
 DMA_SND_MODE          equ $FFFF8921          ; bits 1-0 rate, bit 7 mono
 DMA_CTRL_LOOP_PLAY    equ 3
 UFW_DMA_RING          equ $0006F000          ; AUDIO_DMA_RING_BYTES, up to $6FFFF
-MACHINE_FAMILY_STE    equ $1                 ; the hello byte's family: STE, Mega STE
+SND_COOKIE_DMA_BIT    equ 1                  ; _SND cookie: 8-bit DMA sound
 ; The LMC1992 behind the Microwire: the DMA sound goes through it. userfw
 ; sets what TOS sets at boot, in case something changed it: master, left
 ; and right at 0 dB, bass and treble flat, the YM mixed in (GEM's bell).
@@ -477,7 +487,6 @@ MFP_GPIP4_BIT         equ 6          ; IERB / IMRB bit of the ACIA interrupt
 ; ROM3 reads, the TOS version's two bytes then the machine; on the hello the
 ; RP writes CMD_NOP to the sentinel and starts its session over. Windows and
 ; the machine byte: see cart_shared.h and st_session.h.
-P_COOKIES             equ $5A0        ; _p_cookies: the cookie jar, 0 on TOS 1.0x
 RESET_VECTOR_HI       equ $4          ; high word of the reset PC: $00FC on a 192 KB TOS
 TOS_ROM_192K          equ $FC0000     ; TOS header (version word at +2), 192 KB TOS
 TOS_ROM_256K          equ $E00000     ; TOS header, 256 KB TOS and later
@@ -526,18 +535,8 @@ userfw:
     tst.b   (a0, d1.w)
     lea     ST_TOS_LO_WINDOW, a0
     tst.b   (a0, d0.w)
-    moveq   #0, d0                        ; no cookie jar: an ST
-    move.l  P_COOKIES.w, d1
-    beq.s   .hello_send
-    movea.l d1, a0
-.hello_cookie:
-    move.l  (a0)+, d1
-    beq.s   .hello_send                   ; end of the jar, no _MCH: an ST
-    cmpi.l  #'_MCH', d1
-    beq.s   .hello_mch
-    addq.w  #4, a0
-    bra.s   .hello_cookie
-.hello_mch:
+    moveq   #0, d0                        ; no cookie jar or no _MCH: an ST
+    find_cookie '_MCH', d1, .hello_send
     move.l  (a0), d1                      ; $000F00mm: F family, mm $10 on a Mega STE
     move.l  d1, d0
     swap    d0
@@ -549,7 +548,11 @@ userfw:
 .hello_send:
     lea     ST_HELLO_WINDOW, a0
     tst.b   (a0, d0.w)
-    move.w  d0, UFW_MACHINE
+
+    ; A TT? Its internal speaker goes off below, and back on the way out.
+    lsr.w   #4, d0                        ; the family
+    cmpi.w  #MACHINE_FAMILY_TT, d0
+    seq     UFW_TT
 
     ; Save the original screen base so we can restore it on ESC exit.
     move.w  #2, -(sp)                ; XBIOS Physbase
@@ -558,7 +561,9 @@ userfw:
     move.l  d0, UFW_PHYSBASE_SAVE    ; saved screen base lives in RAM now
 
     ; A blitter? XBIOS Blitmode(-1): bit 1 set when there is one (an STE,
-    ; a Mega STE, a Mega ST fitted with one). Told to the RP once.
+    ; a Mega STE, a Mega ST fitted with one). The DMA sound chip? The _SND
+    ; cookie's bit 1 (an STE, a Mega STE, a TT, a Falcon); no cookie jar or
+    ; no _SND: none. Both told to the RP once, in one read.
     move.w  #-1, -(sp)
     move.w  #64, -(sp)                ; XBIOS Blitmode
     trap    #14
@@ -569,6 +574,13 @@ userfw:
     moveq   #ST_FEATURE_BLITTER, d1
 .no_blitter:
     move.w  d1, UFW_HAS_BLITTER
+    clr.w   UFW_HAS_DMA_SOUND
+    find_cookie '_SND', d0, .snd_done
+    btst    #SND_COOKIE_DMA_BIT, 3(a0)    ; the value's low byte
+    beq.s   .snd_done
+    move.w  #ST_FEATURE_DMA_SOUND, UFW_HAS_DMA_SOUND
+    ori.w   #ST_FEATURE_DMA_SOUND, d1
+.snd_done:
     lea     ST_FEATURES_WINDOW, a0
     tst.b   (a0, d1.w)
 
@@ -676,6 +688,22 @@ userfw:
     bset    #MFP_GPIP4_BIT, MFP_IERB.w
     bset    #MFP_GPIP4_BIT, MFP_IMRB.w
 
+    ; A TT: its internal speaker off while userfw runs, as MD/DOOM,
+    ; MD/Speccy, MD/Lynx, MD/MJPEG and Booster's own screen have it. Setting
+    ; bit 6 of the YM's port A switches it off; TOS leaves it clear, with
+    ; the speaker on. Port A is kept as TOS left it, so the exit can put the
+    ; speaker back the way it found it; its other bits (the floppy selects,
+    ; the printer strobe, RTS/DTR, the LAN select) are written back as read.
+    ; SR is IPL 7 here, and the YM init below latches reg 8 last.
+    tst.b   UFW_TT
+    beq.s   .spk_off
+    move.b  #YM_REG_PORT_A, YM_SELECT.w
+    move.b  YM_SELECT.w, d0               ; a read of the select register reads the latched one
+    move.b  d0, UFW_SPK_PORTA
+    bset    #YM_PORTA_TT_SPEAKER, d0
+    move.b  d0, YM_DATA.w
+.spk_off:
+
     ; --- YM2149 init: ch A + ch B as Ghostbusters dual-channel DAC
     ; Enable tones on BOTH ch A and ch B (mixer bits 0,1 = 0). Tone
     ; periods all 0 so the counters run at max -- effectively DC
@@ -755,16 +783,15 @@ userfw:
     dc.w    PROFILE_25FPS_DMA_MODE, PROFILE_25FPS_DMA_LEAD
 .profile_done:
 
-    ; The sound goes out through the DMA chip on an STE or a Mega STE,
-    ; unless the RP keeps us to the YM (AUDIO_OUT_ADDR); through Timer-B and
-    ; the YM elsewhere. The RP applies the same rule to what it writes.
+    ; The sound goes out through the DMA chip where there is one (the
+    ; _SND cookie, read above), unless the RP keeps us to the YM
+    ; (AUDIO_OUT_ADDR); through Timer-B and the YM elsewhere. The RP applies
+    ; the same rule to what it writes, from the features we reported.
     clr.w   UFW_AUDIO_DMA
     cmpi.w  #AUDIO_OUT_YM, AUDIO_OUT_ADDR
     beq     .sound_ym
-    move.w  UFW_MACHINE, d0
-    lsr.w   #4, d0
-    cmpi.w  #MACHINE_FAMILY_STE, d0
-    bne     .sound_ym
+    tst.w   UFW_HAS_DMA_SOUND
+    beq     .sound_ym
 
     ; DMA: stopped while it is set up; the ring silent (signed 0); the
     ; frame is the whole ring, looped; the mixer as TOS sets it; play.
@@ -1130,6 +1157,20 @@ userfw:
     beq.s   .exit_sound
     clr.b   DMA_SND_CTRL.w
 .exit_sound:
+
+    ; A TT: its internal speaker back as TOS had it. Only bit 6: the rest
+    ; of port A (the floppy selects among them) is left as it now stands.
+    tst.b   UFW_TT
+    beq.s   .spk_restored
+    move.b  #YM_REG_PORT_A, YM_SELECT.w
+    move.b  YM_SELECT.w, d1
+    bclr    #YM_PORTA_TT_SPEAKER, d1
+    btst    #YM_PORTA_TT_SPEAKER, UFW_SPK_PORTA
+    beq.s   .spk_restore
+    bset    #YM_PORTA_TT_SPEAKER, d1
+.spk_restore:
+    move.b  d1, YM_DATA.w
+.spk_restored:
 
     ; Recompute the save-area pointer from UFW_PHYSBASE_SAVE in
     ; case anything clobbered A5 during the run.

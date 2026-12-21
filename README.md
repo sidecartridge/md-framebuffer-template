@@ -23,8 +23,9 @@ at 50 Hz.** No m68k assembly, no bus timing, no double-buffering to manage.
   framework does the chunked → Atari ST planar conversion for you.
 - **~1 ms per VBL** for that chunky→planar conversion (split across both
   cores), so it barely eats into your frame budget.
-- **Sampled sound**: 8-bit at 12.5 kHz through the DMA sound chip on an
-  STE or a Mega STE, ~6 kHz 6-bit out the YM2149 elsewhere — the same
+- **Sampled sound**: 8-bit at 12.5 kHz through the DMA sound chip where
+  the machine has one (an STE, a Mega STE, a TT, a Falcon), ~6 kHz 6-bit
+  out the YM2149 elsewhere — the same
   asset plays on both. Or trade frames for sound: the **25 fps profile**
   plays 25 kHz and ~22 kHz (see "Two profiles" in §5).
 - **Atari ST keyboard, mouse and joysticks handled on the RP2040** —
@@ -336,7 +337,8 @@ They show what a game needs beyond the section above:
 
 ## 5. Audio (`audio.h`)
 
-On an STE or a Mega STE the sound goes through the DMA sound chip (8-bit,
+Where the machine has the DMA sound chip (its `_SND` cookie says so: an
+STE, a Mega STE, a TT, a Falcon) the sound goes through it (8-bit,
 12,517 Hz, no interrupt per sample); on a plain ST or Mega ST it goes
 through the YM2149 (~6-bit, 5,585 Hz). Those are the 50 fps profile's
 rates; the 25 fps profile doubles and quadruples them (below). The template picks the output at
@@ -374,6 +376,10 @@ audio_set_pcm_callback(my_pcm, AUDIO_DMA_RATE_HZ);
 `audio_prefer_ym(true)` keeps an STE on the YM from its next boot;
 `audio_uses_dma()` says which output plays.
 
+On a TT the internal speaker is off while your app runs (the sound goes
+to the TT's audio outputs) and comes back as TOS had it on the way out to
+GEM.
+
 ### Generate audio live (callback)
 
 For dynamic sound in YM pairs, install a fill callback. The library asks it
@@ -404,7 +410,7 @@ trade at compile time with `APP_PROFILE` (`rp/src/include/profile.h`):
 |---|---|---|
 | Frames | every VBL: 50 fps | every second VBL: 25 fps, on every machine |
 | YM (plain ST, Mega ST) | 5,585 Hz | 21,943 Hz |
-| DMA chip (STE, Mega STE) | 12,517 Hz | 25,033 Hz |
+| DMA chip (STE, Mega STE, TT, Falcon) | 12,517 Hz | 25,033 Hz |
 | Good for | arcade games, full-screen effects | story games, laserdisc-style |
 
 ```bash

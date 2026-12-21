@@ -71,3 +71,6 @@ tools/dev/builds/
 
 # Host tests: build output
 tests/host/build/
+
+# macOS
+.DS_Store

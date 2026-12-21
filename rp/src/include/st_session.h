@@ -43,7 +43,7 @@ uint8_t st_session_machine(void);
 uint16_t st_session_tos_version(void);
 
 /* What the ST reported having after the last hello (CART_ST_FEATURE_*:
- * a blitter); 0 until it has. */
+ * a blitter, the DMA sound chip); 0 until it has. */
 uint8_t st_session_features(void);
 
 /* The hellos seen since the RP started: a module that must start over with

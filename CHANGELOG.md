@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### TT and Falcon
+
+- A TT or a Falcon that starts in one of its own video modes (the one saved in its NVRAM) is
+  switched to ST low res before the app starts. Before, the 320x200 picture landed in the top
+  fifth of the screen. TT high, like ST high, still returns to GEM with a message: a mono
+  monitor cannot show low res.
+- The DMA sound chip plays on every machine that has one, as its `_SND` cookie reports: a TT
+  and a Falcon as well as an STE and a Mega STE. Before, only the STE family (`_MCH`) took the
+  DMA path and a TT played through the YM. The ST reports the chip to the RP with its other
+  features (`CART_ST_FEATURE_DMA_SOUND`, `st_session_features()`). Tested as working on TT.
+- A TT's internal speaker is off while the app runs, and back as TOS had it on the way out
+  to GEM.
+- The demo menu's readout (the `D` key) also says which output plays the sound: `SND DMA` or
+  `SND YM`.
+
 ## v1.1.0 (2026-09-30)
 
 ### Sound

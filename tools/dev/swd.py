@@ -160,7 +160,7 @@ COUNTERS = (("stSessionHellos", "ST hellos"),
             ("audioLateSlices", "audio slices late"),
             ("audioUnderruns", "audio underruns"),
             ("audioOutput", "audio output (1 YM, 2 DMA)"),
-            ("stSessionFeatures", "ST features (1 blitter)"))
+            ("stSessionFeatures", "ST features (1 blitter, 2 DMA sound)"))
 # Counters that --watch also prints as a rate.
 RATE_COUNTERS = ("fb_frame_tick", "s_vbl_seen", "audioSlicesWritten", "ikbdBytes")
 # Variables postmortem prints when the ELF has them; a build without one

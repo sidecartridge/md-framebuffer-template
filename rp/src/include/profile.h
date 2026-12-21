@@ -4,7 +4,7 @@
  *              shows a new frame, and how fast it plays the sound.
  *
  *   PROFILE_50FPS (the default): a frame every VBL, 50 frames a second; the
- *     YM at 5,585 Hz, the DMA chip of an STE or a Mega STE at 12,517 Hz.
+ *     YM at 5,585 Hz, the DMA sound chip (where the ST has one) at 12,517 Hz.
  *     For arcade games and effects that change the whole screen.
  *   PROFILE_25FPS: a frame every second VBL, 25 frames a second on every
  *     machine; the YM at 21,943 Hz, the DMA chip at 25,033 Hz. On a plain
