@@ -1,5 +1,6 @@
 ; Firmware loader from cartridge
 ; (C) 2023-2025 by Diego Parrilla
+; Copyright (C) 2026 Neil Rackett
 ; License: GPL v3
 
 ; Some technical info about the header format https://www.atari-forum.com/viewtopic.php?t=14086
@@ -86,6 +87,54 @@ get_rez				macro
 					move.w #4,-(sp)
 					trap #14
 					addq.l #2,sp
+					endm
+
+; Getrez for a machine that may not be an ST. TOS 4 answers Getrez with
+; an ST resolution even in a Falcon's own modes (640x480 in 16 colours
+; reads as 2, ST high), so on a Falcon (_VDO $0003xxxx) VsetMode(-1) is
+; asked first: with STMODES (bit 7) clear the mode is not an ST one, and
+; this returns 3, which no ST mode is, so it gets switched to low res.
+; Otherwise it is Getrez. Result in D0; uses D0-D2/A0-A2 like any XBIOS
+; call. Supervisor mode only: it reads the cookie jar pointer at $5A0.
+get_rez_checked		macro
+					move.l $5a0.w, d0	; _p_cookies
+					beq.s .\@getrez		; no cookie jar: an ST
+					move.l d0, a0
+.\@find_vdo:
+					move.l (a0)+, d0
+					beq.s .\@getrez		; end of the jar, no _VDO
+					cmp.l #'_VDO', d0
+					beq.s .\@found_vdo
+					addq.l #4, a0
+					bra.s .\@find_vdo
+.\@found_vdo:
+					cmp.w #3, (a0)		; $0003xxxx: Falcon VIDEL
+					bne.s .\@getrez
+					move.w #-1, -(sp)
+					move.w #88, -(sp)	; XBIOS VsetMode(-1): read the mode
+					trap #14
+					addq.l #4, sp
+					btst #7, d0			; STMODES: an ST mode, Getrez is right
+					bne.s .\@getrez
+					moveq #3, d0		; a Falcon mode of its own
+					bra.s .\@done
+.\@getrez:
+					get_rez
+.\@done:
+					endm
+
+; XBIOS Setscreen, resolution only: switch to low res and leave both
+; screen addresses alone. The framebuffer is 320x200 in 16 colours, four
+; bitplanes. An ST is in low or high res when the cartridge starts, but
+; a TT starts in the resolution saved in its NVRAM, and in TT medium the
+; 32000 bytes land in the top fifth of the screen, two rows to a line.
+set_lowres			macro
+					move.w #0,-(sp)			; rez 0 = low
+					move.l #-1,-(sp)		; physical screen unchanged
+					move.l #-1,-(sp)		; logical screen unchanged
+					move.w #5,-(sp)			; XBIOS Setscreen
+					trap #14
+					lea 12(sp),sp
 					endm
 
 ; XBIOS Get Screen Base
@@ -192,6 +241,8 @@ pre_auto:
 	; Copy the code out of the ROM to avoid unstable behavior
     move.l #end_rom_code - start_rom_code, d6
     lea start_rom_code, a1    ; a1 points to the start of the code in ROM
+    addq.l #3, d6			; round up: a size that is not a whole
+    						; number of longs must not lose its tail
     lsr.w #2, d6
     subq #1, d6
 .copy_rom_code:
@@ -208,10 +259,18 @@ start_rom_code:
 
 ; Get the resolution of the screen. High-res (640x400 mono) is not
 ; supported by the framebuffer template; bail to GEM with a message
-; mirroring md-sprites-demo's lowres_only branch.
-	get_rez
+; mirroring md-sprites-demo's lowres_only branch, and so is TT high (its
+; mono monitor cannot show low res). Anything else is switched to low
+; res (see set_lowres and get_rez_checked).
+	get_rez_checked
 	cmp.w #2, d0
 	beq .highres_unsupported
+	cmp.w #6, d0				; TT high
+	beq .highres_unsupported
+	tst.w d0
+	beq.s .rez_ok
+	set_lowres
+.rez_ok:
 
 ; The old mono boot-UI loop (.print_loop_low, which read the
 ; first 8 KB of the cartridge framebuffer and expanded it 1bpp -> 4bpp

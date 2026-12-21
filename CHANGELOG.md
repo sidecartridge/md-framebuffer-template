@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### TT and Falcon
+
+- A TT or a Falcon that starts in one of its own video modes (the one saved in its NVRAM) is
+  switched to ST low res before the app starts. Before, the 320x200 picture landed in the top
+  fifth of the screen. TT high, like ST high, still returns to GEM with a message: a mono
+  monitor cannot show low res.
+
 ## v1.1.0 (2026-09-30)
 
 ### Sound
