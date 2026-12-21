@@ -155,3 +155,4 @@ STUDY_LO_WINDOW         equ (ROMCMD_START_ADDR + $8F00)  ; + low byte
 DMA_POS_WINDOW          equ (ROMCMD_START_ADDR + $8D00)  ; + where the DMA chip plays, / AUDIO_DMA_POS_UNIT
 ST_FEATURES_WINDOW      equ (ROMCMD_START_ADDR + $8E00)  ; + ST_FEATURE_* bits, once per boot
 ST_FEATURE_BLITTER      equ 1
+ST_FEATURE_DMA_SOUND    equ 2

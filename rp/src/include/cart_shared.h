@@ -303,6 +303,7 @@
 #define CART_ROM3_DMA_POS_WINDOW     0x8D00u
 #define CART_ROM3_ST_FEATURES_WINDOW 0x8E00u
 #define CART_ST_FEATURE_BLITTER      0x01u
+#define CART_ST_FEATURE_DMA_SOUND    0x02u /* the _SND cookie's DMA sound bit */
 
 /* The cart bus byte-swaps WITHIN each 16-bit word: RP stores LE,
  * m68k reads BE, and the swap makes that transparent for uint16_t.

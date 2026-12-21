@@ -18,7 +18,7 @@ Python tools use the standard library only.
   `ikbdMousePackets`, `ikbdJoystickPackets`, `ikbdResyncs`, `ikbdCountMismatches` and
   `ikbdPowerUps` (ikbd.c), `commOverruns` (commemul.c), and `audioSlicesWritten`,
   `audioLateSlices`, `audioUnderruns` and `audioOutput` (audio.c), and `stSessionFeatures`
-  (st_session.c: 1 when the ST has a blitter). Debug builds also keep `ikbdLog` /
+  (st_session.c: bit 0 a blitter, bit 1 the DMA sound chip). Debug builds also keep `ikbdLog` /
   `ikbdLogCount` (ikbd.c, for `ikbd-log`) and, when `userfw.s` is built with `TIME_STUDY = 1`,
   the ST's stopwatch points (`fbStopwatch`, `fbStopwatchCount`, for `stopwatch`) and the slack
   of each frame's copy before the VBL that may start the next (`fbSlackHist`, `fbSlackMinUs`,

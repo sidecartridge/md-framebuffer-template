@@ -2,14 +2,16 @@
  * File: audio.c
  * Description: The app's sound, to the YM or to the DMA sound chip.
  *
- * Two outputs, one per machine (the ST's hello says which):
+ * Two outputs, one per machine (the features the ST reports after its hello
+ * say which):
  *   - the YM: the m68k Timer-B IRQ plays (vA, vB) pairs from the cart buffer
  *     at CART_AUDIO_BUFFER_OFFSET, one slice of CART_AUDIO_SLICES per VBL:
  *     the ST's VBL handler moves Timer-B to the next slice and reports which
  *     one through CART_ROM3_AUDIO_SLICE_WINDOW. The RP writes only the slices
  *     ahead of the one playing, so the ST never plays a slice while it is
  *     being written;
- *   - the DMA sound chip of an STE or a Mega STE: it plays 8-bit samples at
+ *   - the DMA sound chip, where the ST's _SND cookie reports one (an STE, a
+ *     Mega STE, a TT, a Falcon): it plays 8-bit samples at
  *     the profile's rate from a ring in ST RAM, which the ST fills every VBL
  *     from the cart buffer, its mirror, up to the profile's lead
  *     (PROFILE_DMA_LEAD) ahead of where it reports the chip plays
@@ -17,9 +19,10 @@
  *     still, never where the ST copies.
  * The rates are the app's profile's (profile.h): the YM at 5,585 or
  * 21,943 Hz, the DMA chip at 12,517 or 25,033 Hz.
- * The ST picks the output at boot by the same rule the RP applies at the
- * hello (select_output): the DMA chip when the machine has one, unless the
- * app asked for the YM (audio_prefer_ym; CART_AUDIO_OUT_OFFSET).
+ * The ST picks the output at boot by the same rule the RP applies to the
+ * features it reported (select_output): the DMA chip when the machine has
+ * one, unless the app asked for the YM (audio_prefer_ym;
+ * CART_AUDIO_OUT_OFFSET).
  *
  * Two stages, so that the sound does not depend on the app's frame loop:
  *   - audio_render_frame(), from the main loop, tops up a small RAM FIFO in
@@ -125,6 +128,7 @@ static uint8_t *s_audio_buf;
 static volatile audio_out_t s_out;
 static bool s_prefer_ym;
 static uint32_t s_hellos_seen;
+static uint8_t s_dma_sound_seen; /* CART_ST_FEATURE_DMA_SOUND of the session */
 
 /* The app's source: YM pairs at AUDIO_YM_SOURCE_RATE_HZ, or PCM at a rate. */
 static audio_fill_cb_t s_fill_cb;
@@ -349,11 +353,13 @@ static void write_audio_out(void) {
       (uint16_t)(s_prefer_ym ? CART_AUDIO_OUT_YM : CART_AUDIO_OUT_AUTO);
 }
 
-/* The output for the ST that just said hello: the ST applies the same rule
- * (userfw.s, .sound_ym). The writer waits while the state starts over. */
-static void select_output(uint8_t machine) {
-  audio_out_t out = (!s_prefer_ym && (machine >> 4) == 1u) ? AUDIO_OUT_DMA
-                                                           : AUDIO_OUT_YM;
+/* The output for the ST that just said hello and reported `dma_sound`
+ * (CART_ST_FEATURE_DMA_SOUND or 0): the ST applies the same rule (userfw.s,
+ * .sound_ym). The writer waits while the state starts over. */
+static void select_output(uint8_t dma_sound) {
+  audio_out_t out =
+      (!s_prefer_ym && dma_sound != 0u) ? AUDIO_OUT_DMA : AUDIO_OUT_YM;
+  s_dma_sound_seen = dma_sound;
   s_out = AUDIO_OUT_NONE;
   __dmb();
   s_fifo_head = s_fifo_tail = 0;
@@ -369,7 +375,8 @@ static void select_output(uint8_t machine) {
   __dmb();
   s_out = out;
   audioOutput = out == AUDIO_OUT_DMA ? 2u : 1u;
-  DPRINTF("audio: machine $%02X, %s, %u Hz (%s)\n", (unsigned)machine,
+  DPRINTF("audio: machine $%02X, %s, %u Hz (%s)\n",
+          (unsigned)st_session_machine(),
           out == AUDIO_OUT_DMA ? "DMA sound" : "YM",
           (unsigned)(out == AUDIO_OUT_DMA ? PROFILE_DMA_RATE_HZ
                                           : AUDIO_NATIVE_RATE_HZ),
@@ -385,7 +392,7 @@ void audio_init(void) {
   build_pair_pcm();
   write_audio_out();
   s_hellos_seen = st_session_hellos();
-  select_output(st_session_machine());
+  select_output(st_session_features() & CART_ST_FEATURE_DMA_SOUND);
 
   add_repeating_timer_us(-AUDIO_WRITER_PERIOD_US, audio_writer, NULL,
                          &s_writer_timer);
@@ -702,11 +709,15 @@ static bool __not_in_flash_func(audio_writer)(repeating_timer_t *timer) {
 /* --- The main loop's part ------------------------------------------------------ */
 
 void audio_render_frame(void) {
-  /* A new ST session: the output it plays through. */
+  /* A new ST session: the output it plays through. The features follow the
+   * hello in the ROM3 ring and may be read a pass of the main loop later:
+   * the hello clears them, and the output follows them when they arrive.
+   * The ST starts its sound well after both. */
   uint32_t hellos = st_session_hellos();
-  if (hellos != s_hellos_seen) {
+  uint8_t dma_sound = st_session_features() & CART_ST_FEATURE_DMA_SOUND;
+  if (hellos != s_hellos_seen || dma_sound != s_dma_sound_seen) {
     s_hellos_seen = hellos;
-    select_output(st_session_machine());
+    select_output(dma_sound);
   }
   if (!source_set()) {
     return;

@@ -39,10 +39,12 @@ static int dma_report = -1;   /* the latest DMA position report */
 static int slice_report = -1; /* the latest audio slice report */
 static uint32_t hellos;
 static uint8_t machine;
+static uint8_t features;
 
 uint32_t time_us_32(void) { return now_us; }
 uint32_t st_session_hellos(void) { return hellos; }
 uint8_t st_session_machine(void) { return machine; }
+uint8_t st_session_features(void) { return features; }
 
 bool add_repeating_timer_us(int64_t delay_us, repeating_timer_callback_t callback,
                             void *user_data, repeating_timer_t *out) {
@@ -98,11 +100,16 @@ static uint32_t st_vbl;
 static int8_t played[400000];
 static uint32_t n_played;
 
-/* A boot of the ST: hello, ring cleared, the chip restarted. */
+/* A boot of the ST: hello, then its features a pass of the main loop later
+ * (the _SND cookie reports DMA sound on every family but the ST's), ring
+ * cleared, the chip restarted. */
 static void st_boot(uint8_t m) {
   machine = m;
+  features = 0; /* the hello clears the last session's */
   hellos++;
   audio_render_frame(); /* the RP sees the hello */
+  features = (m >> 4) != 0u ? CART_ST_FEATURE_DMA_SOUND : 0u;
+  audio_render_frame(); /* and what the ST has */
   memset(ring, 0, sizeof ring);
   chip_q16 = 0;
   st_front = 0;
@@ -397,7 +404,9 @@ static void test_prefer_ym(void) {
   CHECK_EQ(audioOutput, 1); /* until the ST boots again */
   st_boot(0x10);
   CHECK_EQ(audioOutput, 2);
-  st_boot(0x20);            /* a TT: no DMA path here */
+  st_boot(0x20);            /* a TT has the chip too */
+  CHECK_EQ(audioOutput, 2);
+  st_boot(0x00);            /* a plain ST: the YM */
   CHECK_EQ(audioOutput, 1);
 }
 
