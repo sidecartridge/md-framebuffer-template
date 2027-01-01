@@ -12,12 +12,16 @@ app's own: replace its tests with yours, and keep emu.py as it is.
 - picture: a still screen, every pixel and colour of a screenshot against the
   framebuffer and the palette the cartridge serves;
 - leave: 50 Hz while the app runs, and on the way out to GEM TOS's vectors,
-  screen and frequency as they were, with the ST still running;
+  palette, screen and frequency as they were, with the ST still running;
 - cookies: a TOS with no cookie jar, and what an old program left in its place.
 """
 import os
 import sys
 import time
+
+# The Hatari of tools/dev/build_hatari_fork.sh, unless another one is named.
+os.environ.setdefault("EMUMD_CACHE", os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "builds", "emumd-cache"))
 
 from emu import MACHINES, find_pixels, main, read_png
 
@@ -56,12 +60,18 @@ cflags = -O2 -include {work}/prefix.h -Werror=pointer-to-int-cast -Werror=int-to
 PALETTE, FRAMEBUFFER = 0x4040, 0x8300
 CHUNK, CHUNKS, ROW, HEIGHT = 48, 666, 160, 200
 
-# userfw's start and its frame counter (UFW_VBL_COUNT in target/atarist/src/userfw.s).
+# userfw's start, and the last frame its loop has copied (UFW_LAST_FRAME in
+# target/atarist/src/userfw.s): a loop that hangs stops it, while the VBL
+# interrupt's own counter would go on.
 USERFW = 0xFA0800
-VBL_COUNT = (0x77F90, 2)
+LAST_FRAME = (0x77FF0, 2)
 
 VECTORS = (0x68, 0x70, 0x110, 0x114, 0x118, 0x120, 0x134)  # the ones userfw takes
-SYNC, V_BAS_AD = 0xFF820A, 0x44E
+SYNC, V_BAS_AD, CONTERM = 0xFF820A, 0x44E, 0x484
+SHIFTER_PALETTE = (0xFF8240, 32)
+# userfw's Setscreen call, the last thing it does: move.l UFW_PHYSBASE_SAVE,
+# -(sp), twice. By then it has put everything else back.
+SETSCREEN = bytes.fromhex("2f3900077fe82f3900077fe8")
 TOS_HERTZ = {"st": 60, "st-512k": 60, "ste": 60, "megaste": 60}  # US images
 
 ESC, KEY_5 = 0x01, 0x06
@@ -101,15 +111,20 @@ def framebuffer_rows(window, ste):
 
 
 def app_runs(emulator, report, boot):
-    """Waits until userfw counts frames."""
+    """Waits until userfw copies frames."""
     end = time.time() + boot
     while time.time() < end:
-        before = emulator.peek(*VBL_COUNT)
+        before = emulator.peek(*LAST_FRAME)
         time.sleep(0.5)
-        counts = [emulator.peek(*VBL_COUNT) for _ in range(3)]
+        counts = [emulator.peek(*LAST_FRAME) for _ in range(3)]
         if len({before, *counts}) > 2:
             return report.add(True, "the app runs")
-    return report.add(False, "the app runs", "its frame counter stands still")
+    return report.add(False, "the app runs", "it copies no frames")
+
+
+def read(path):
+    with open(path, "rb") as handle:
+        return handle.read()
 
 
 def press(emulator, code):
@@ -117,8 +132,9 @@ def press(emulator, code):
 
 
 def test_picture(emulator, report, machine, boot):
-    """The app starts and the ST shows what it drew. Must fail: emu.py's
-    selftest, with one wrong pixel and with two palette entries swapped."""
+    """The app starts, takes a key and the ST shows what it drew. Must fail:
+    emu.py's selftest, with one wrong pixel and with two palette entries
+    swapped; and the menu, which never stands still."""
     if not app_runs(emulator, report, boot):
         return
     press(emulator, KEY_5)  # the input test: nothing moves until something is pressed
@@ -129,12 +145,16 @@ def test_picture(emulator, report, machine, boot):
         before = emulator.cartridge()
         shot = emulator.screenshot("input-test")
         if before[FRAMEBUFFER:] == emulator.cartridge()[FRAMEBUFFER:]:
-            place = find_pixels(read_png(shot), framebuffer_rows(before, ste), 3)
+            rows = framebuffer_rows(before, ste)
+            colours = {row[x:x + 3] for row in rows for x in range(0, len(row), 3)}
+            report.add(len(colours) > 4, "the input test came up, and stands still",
+                       "%d colours" % len(colours))
+            place = find_pixels(read_png(shot), rows, 3)
             break
         time.sleep(0.5)
     report.add(place is not None, "the screen shows the framebuffer, pixel by pixel",
                "scale %dx%d at %d,%d" % place if place else "see input-test.png")
-    report.add(emulator.alive(VBL_COUNT), "the ST is running")
+    report.add(emulator.alive(LAST_FRAME), "the ST goes on copying frames")
 
 
 def test_leave(emulator, report, machine, boot):
@@ -146,15 +166,21 @@ def test_leave(emulator, report, machine, boot):
         return
     # Not CA_INIT's address: an older TOS jumps there with its flag bits in the PC.
     path = emulator.peek_when(USERFW, 0, 0x600)
+    colours = emulator.peek_when(USERFW + 6, *SHIFTER_PALETTE)  # its second instruction
     emulator.send("hatari-shortcut warmreset")
-    with open(emulator.result(path, 0x600, boot), "rb") as handle:
-        low = handle.read()
+    low = read(emulator.result(path, 0x600, boot))
+    palette = read(emulator.result(colours, 32, boot))
     tos = {vector: int.from_bytes(low[vector:vector + 4], "big") for vector in VECTORS}
     screen = int.from_bytes(low[V_BAS_AD:V_BAS_AD + 4], "big")
     if not app_runs(emulator, report, boot):
         return
     report.add(emulator.peek(SYNC, 1)[0] & 2 == 2, "50 Hz while the app runs")
+    window = emulator.cartridge()
+    if not report.add(window.count(SETSCREEN) == 1, "userfw's Setscreen call is found"):
+        return
+    at_exit = emulator.peek_when(0xFA0000 + window.index(SETSCREEN), *SHIFTER_PALETTE)
     press(emulator, ESC)
+    report.add(read(emulator.result(at_exit, 32)) == palette, "TOS's palette is back")
     time.sleep(3)
     for vector in VECTORS:
         now = emulator.long(vector)
@@ -167,6 +193,7 @@ def test_leave(emulator, report, machine, boot):
     got = emulator.peek(SYNC, 1)[0]
     hertz = 50 if got & 2 else 60
     report.add(hertz == TOS_HERTZ[machine], "TOS's frequency is back", "%d Hz" % hertz)
+    report.add(not emulator.peek(CONTERM, 1)[0] & 8, "the keyboard is as TOS leaves it (_conterm)")
     report.add(emulator.alive(), "the ST is running")
     time.sleep(10)
     report.look.append(emulator.screenshot("gem"))
@@ -177,7 +204,10 @@ def test_cookies(emulator, report, machine, boot):
     ST, whatever it points to. Must fail: before userfw checked TOS's version,
     each case halted the CPU, the odd address with an address error and the
     false jar because the app read the sound chip of an STE."""
-    if MACHINES[machine][3] >= 0x0106 or not app_runs(emulator, report, boot):
+    if MACHINES[machine][3] >= 0x0106:
+        print("  no check: this TOS has a cookie jar")
+        return
+    if not app_runs(emulator, report, boot):
         return
     jar = b"_MCH" + (0x00010010).to_bytes(4, "big") + bytes(8)
     for name, pointer in (("an odd address", 0x12345), ("a Mega STE's jar", OLD_JAR)):

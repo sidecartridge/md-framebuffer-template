@@ -69,6 +69,16 @@ extern void fb_c2p_half(uint16_t *dst,
 static uint16_t fb_planar_scratch[CART_FRAMEBUFFER_SIZE / sizeof(uint16_t)]
     __attribute__((aligned(4)));
 
+#ifdef EMUMD
+/* The firmware built for the host (EmuMD, emu/): a host's pointers do not fit
+ * the 32-bit FIFO, so the job waits in a slot and the FIFO only signals; and
+ * its SDK has no inline FIFO calls. */
+static fb_core1_job_t fb_core1_slot_job;
+static void *fb_core1_slot_arg;
+#define multicore_fifo_pop_blocking_inline multicore_fifo_pop_blocking
+#define multicore_fifo_push_blocking_inline multicore_fifo_push_blocking
+#endif
+
 /* Generic Core 1 worker loop (dual-core). Pops a job function
  * pointer + arg off the FIFO, runs it, signals completion. Both the c2p
  * bottom half and the demos' band rendering dispatch through this. The
@@ -81,16 +91,6 @@ static uint16_t fb_planar_scratch[CART_FRAMEBUFFER_SIZE / sizeof(uint16_t)]
  * SELECT press erases the global settings -- as long as no job is
  * running. Jobs are always joined (fb_core1_wait) before the main loop
  * goes on, so Core 1 is parked whenever the main loop runs. */
-#ifdef EMUMD
-/* The firmware built for the host (EmuMD, emu/): a host's pointers do not fit
- * the 32-bit FIFO, so the job waits in a slot and the FIFO only signals; and
- * its SDK has no inline FIFO calls. */
-static fb_core1_job_t fb_core1_slot_job;
-static void *fb_core1_slot_arg;
-#define multicore_fifo_pop_blocking_inline multicore_fifo_pop_blocking
-#define multicore_fifo_push_blocking_inline multicore_fifo_push_blocking
-#endif
-
 static void __not_in_flash_func(fb_core1_loop)(void) {
   for (;;) {
 #ifdef EMUMD

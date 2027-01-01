@@ -17,7 +17,7 @@ ROOT="$(cd "$DEV/../.." && pwd)"
 EMUMD="$ROOT/emu/emumd"
 
 [[ -x "$EMUMD/hatari/build-hatari.sh" ]] || {
-  echo "build_hatari_fork.sh: emu/emumd is missing; run: git submodule update --init emu/emumd" >&2
+  echo "build_hatari_fork.sh: emu/emumd is missing; run: git submodule update --init --checkout emu/emumd" >&2
   exit 1
 }
 

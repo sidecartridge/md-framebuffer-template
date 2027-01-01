@@ -1,9 +1,9 @@
 /**
  * File: fb_workers.c
  * Description: The framebuffer's Thumb assembly workers (fb_chunked_asm.S,
- *              fb_blit_asm.S) as the C they stand for, for builds that cannot
- *              assemble Thumb: EmuMD's host build of the firmware and the host
- *              tests. Same names, same results.
+ *              fb_blit_asm.S) as the C they stand for, for EmuMD's build of
+ *              the firmware, which cannot assemble Thumb. Same names, same
+ *              results.
  */
 #include <stdint.h>
 #include <string.h>
