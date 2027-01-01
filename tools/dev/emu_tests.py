@@ -56,13 +56,13 @@ cflags = -O2 -include {work}/prefix.h -Werror=pointer-to-int-cast -Werror=int-to
 PALETTE, FRAMEBUFFER = 0x4040, 0x8300
 CHUNK, CHUNKS, ROW, HEIGHT = 48, 666, 160, 200
 
-# userfw's state (UFW_* in target/atarist/src/userfw.s).
+# userfw's start and its frame counter (UFW_VBL_COUNT in target/atarist/src/userfw.s).
+USERFW = 0xFA0800
 VBL_COUNT = (0x77F90, 2)
-TOS_PALETTE, SAVE, VBL_SAVE, PHYSBASE_SAVE = 0x77F96, 0x77FB8, 0x77FE0, 0x77FE8
 
-# The vectors userfw takes, in the order of its save area; $70 is kept apart.
-VECTORS = (0x68, 0x110, 0x114, 0x118, 0x120, 0x134)
-SYNC, SHIFTER_PALETTE, V_BAS_AD = 0xFF820A, 0xFF8240, 0x44E
+VECTORS = (0x68, 0x70, 0x110, 0x114, 0x118, 0x120, 0x134)  # the ones userfw takes
+SYNC, V_BAS_AD = 0xFF820A, 0x44E
+TOS_HERTZ = {"st": 60, "st-512k": 60, "ste": 60, "megaste": 60}  # US images
 
 ESC, KEY_5 = 0x01, 0x06
 
@@ -117,6 +117,8 @@ def press(emulator, code):
 
 
 def test_picture(emulator, report, machine, boot):
+    """The app starts and the ST shows what it drew. Must fail: emu.py's
+    selftest, with one wrong pixel and with two palette entries swapped."""
     if not app_runs(emulator, report, boot):
         return
     press(emulator, KEY_5)  # the input test: nothing moves until something is pressed
@@ -135,30 +137,36 @@ def test_picture(emulator, report, machine, boot):
     report.add(emulator.alive(VBL_COUNT), "the ST is running")
 
 
-def saved(emulator):
-    """What userfw keeps of TOS while it runs: {vector: value} and the screen."""
-    area = emulator.peek(SAVE, 32)
-    kept = {vector: int.from_bytes(area[i * 4:i * 4 + 4], "big")
-            for i, vector in enumerate(VECTORS)}
-    kept[0x70] = emulator.long(VBL_SAVE)
-    return kept, area[29], emulator.long(PHYSBASE_SAVE)
-
-
 def test_leave(emulator, report, machine, boot):
+    """The way out to GEM. TOS's vectors are read when userfw
+    starts, before it takes them, not from userfw's own copy, which could be the damaged one.
+    Must fail: v1.1.0 on st-512k, where userfw saved TOS's vectors over its own
+    variables, put back garbage, and the desktop never came."""
     if not app_runs(emulator, report, boot):
         return
-    kept, sync, screen = saved(emulator)
+    # Not CA_INIT's address: an older TOS jumps there with its flag bits in the PC.
+    path = emulator.peek_when(USERFW, 0, 0x600)
+    emulator.send("hatari-shortcut warmreset")
+    with open(emulator.result(path, 0x600, boot), "rb") as handle:
+        low = handle.read()
+    tos = {vector: int.from_bytes(low[vector:vector + 4], "big") for vector in VECTORS}
+    screen = int.from_bytes(low[V_BAS_AD:V_BAS_AD + 4], "big")
+    if not app_runs(emulator, report, boot):
+        return
     report.add(emulator.peek(SYNC, 1)[0] & 2 == 2, "50 Hz while the app runs")
     press(emulator, ESC)
     time.sleep(3)
-    now = {vector: emulator.long(vector) for vector in kept}
-    for vector in sorted(kept):
-        report.add(now[vector] == kept[vector], "vector $%03X is TOS's again" % vector,
-                   "$%08X, kept $%08X" % (now[vector], kept[vector]))
+    for vector in VECTORS:
+        now = emulator.long(vector)
+        report.add(now == tos[vector], "vector $%03X is TOS's again" % vector,
+                   "$%08X, was $%08X" % (now, tos[vector]))
     base = emulator.long(V_BAS_AD)
-    report.add(base == screen, "TOS's screen is back", "$%06X, kept $%06X" % (base, screen))
+    shown = emulator.peek(0xFF8201, 1)[0] << 16 | emulator.peek(0xFF8203, 1)[0] << 8
+    report.add(base == shown == screen, "TOS's screen is back",
+               "$%06X, shown $%06X, was $%06X" % (base, shown, screen))
     got = emulator.peek(SYNC, 1)[0]
-    report.add(got & 2 == sync & 2, "TOS's frequency is back", "$%02X, kept $%02X" % (got, sync))
+    hertz = 50 if got & 2 else 60
+    report.add(hertz == TOS_HERTZ[machine], "TOS's frequency is back", "%d Hz" % hertz)
     report.add(emulator.alive(), "the ST is running")
     time.sleep(10)
     report.look.append(emulator.screenshot("gem"))
@@ -166,7 +174,9 @@ def test_leave(emulator, report, machine, boot):
 
 def test_cookies(emulator, report, machine, boot):
     """An address an earlier program left in COOKIES: the app must start, on an
-    ST, whatever it points to."""
+    ST, whatever it points to. Must fail: before userfw checked TOS's version,
+    each case halted the CPU, the odd address with an address error and the
+    false jar because the app read the sound chip of an STE."""
     if MACHINES[machine][3] >= 0x0106 or not app_runs(emulator, report, boot):
         return
     jar = b"_MCH" + (0x00010010).to_bytes(4, "big") + bytes(8)
