@@ -1,6 +1,7 @@
 # The firmware in Hatari (EmuMD)
 
-[EmuMD](https://github.com/neilrackett/emumd) builds this firmware's own C code for the computer as a
+[EmuMD](https://github.com/neilrackett/emumd), by [Neil Rackett](https://neilrackett.com/atarist),
+builds this firmware's own C code for the computer as a
 `.mdfw` and runs it in its fork of Hatari, with a Multi-device on the cartridge port: the ST boots
 the firmware's cartridge image, and a folder stands in for the microSD card. Use it for an app's
 logic, its screens and its input, on every machine Hatari emulates, before the device.

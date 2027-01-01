@@ -616,6 +616,8 @@ addressing, and a dual-core band split via `fb_core1_dispatch()`.
 - **A constant both sides share** (a new block in the cartridge window, a new ROM3 signal) goes
   in `target/atarist/src/inc/sidecart_layout.s` and `rp/src/include/cart_shared.h`, with a row in
   `tests/host/test_layout.py`.
+- **In an emulated Atari**: EmuMD builds the firmware for your computer and runs it in Hatari, on an
+  ST, an STE and more, without a device: see `emu/README.md`.
 - **With a Raspberry Pi Debug Probe** on the RP's SWD and debug UART, `tools/dev/` builds, flashes
   and verifies from the host, captures the console, reads counters while the app runs, grabs the
   screen as a PNG and types on the ST's keyboard: see `tools/dev/README.md`.
@@ -627,6 +629,13 @@ addressing, and a dual-core band split via `fb_core1_dispatch()`.
 - `programming.md` — shared-region table + budget rules.
 - Official build/usage docs:
   <https://docs.sidecartridge.com/sidecartridge-multidevice/programming/>.
+
+## Credits
+
+[EmuMD](https://github.com/neilrackett/emumd), by [Neil Rackett](https://neilrackett.com/atarist),
+runs the firmware in his fork of Hatari.
+
+Keep this credit in an app you make from this template.
 
 ## License
 
