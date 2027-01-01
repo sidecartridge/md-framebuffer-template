@@ -20,8 +20,9 @@
 
 ### Settings
 
-- The global settings' defaults are read within their table, and every stored setting is read,
-  not only as many as there are defaults.
+- The global settings' defaults are read within their table, and every stored setting is looked
+  at, not only as many as there are defaults. One this firmware has no default for is still not
+  kept, and a save drops it, as before.
 - A stored key is read within its bounds.
 
 ### Tools
