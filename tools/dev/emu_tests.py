@@ -13,6 +13,7 @@ app's own: replace its tests with yours, and keep emu.py as it is.
   framebuffer and the palette the cartridge serves;
 - leave: 50 Hz while the app runs, and on the way out to GEM TOS's vectors,
   palette, screen and frequency as they were, with the ST still running;
+- keys: keys typed while the app starts do not leave the keyboard dead;
 - cookies: a TOS with no cookie jar, and what an old program left in its place.
 """
 import os
@@ -65,6 +66,8 @@ CHUNK, CHUNKS, ROW, HEIGHT = 48, 666, 160, 200
 # interrupt's own counter would go on.
 USERFW = 0xFA0800
 LAST_FRAME = (0x77FF0, 2)
+# The IKBD bytes it has read (UFW_IKBD_COUNT), and the starts test_keys makes.
+IKBD_COUNT, STARTS = (0x77FFA, 2), 4
 
 VECTORS = (0x68, 0x70, 0x110, 0x114, 0x118, 0x120, 0x134)  # the ones userfw takes
 SYNC, V_BAS_AD, CONTERM = 0xFF820A, 0x44E, 0x484
@@ -74,7 +77,7 @@ SHIFTER_PALETTE = (0xFF8240, 32)
 SETSCREEN = bytes.fromhex("2f3900077fe82f3900077fe8")
 TOS_HERTZ = {"st": 60, "st-512k": 60, "ste": 60, "megaste": 60}  # US images
 
-ESC, KEY_5 = 0x01, 0x06
+ESC, KEY_5, SHIFT = 0x01, 0x06, 0x2A
 
 # TOS has a cookie jar from 1.06 up; an older one leaves COOKIES as it finds it.
 COOKIES, OLD_JAR = 0x5A0, 0x40000
@@ -199,6 +202,39 @@ def test_leave(emulator, report, machine, boot):
     report.look.append(emulator.screenshot("gem"))
 
 
+def test_keys(emulator, report, machine, boot):
+    """Typing through the start of the app. Must fail: userfw_vbl
+    without its check of the ACIA, where a byte that came while the IKBD settled
+    blocked every later one."""
+    if not app_runs(emulator, report, boot):
+        return
+    emulator.send("hatari-option --fast-forward off")
+    press(emulator, SHIFT)
+    report.add(key_arrives(emulator), "a key arrives")
+    for _ in range(40):  # and back to back while it runs
+        press(emulator, SHIFT)
+    report.add(key_arrives(emulator), "a key arrives after many")
+    dead = 0
+    for _ in range(STARTS):
+        emulator.send("hatari-shortcut warmreset")
+        end = time.time() + 3
+        while time.time() < end:
+            press(emulator, SHIFT)
+        if not app_runs(emulator, report, boot):
+            return
+        dead += not key_arrives(emulator)
+    report.add(dead == 0, "a key arrives after each start with keys typed",
+               "%d of %d starts left the keyboard dead" % (dead, STARTS) if dead else "")
+
+
+def key_arrives(emulator):
+    """Whether userfw reads the two bytes of a key (IKBD_COUNT)."""
+    before = emulator.peek(*IKBD_COUNT)
+    press(emulator, SHIFT)
+    time.sleep(0.5)
+    return emulator.peek(*IKBD_COUNT) != before
+
+
 def test_cookies(emulator, report, machine, boot):
     """An address an earlier program left in COOKIES: the app must start, on an
     ST, whatever it points to. Must fail: before userfw checked TOS's version,
@@ -228,7 +264,7 @@ def test_cookies(emulator, report, machine, boot):
             return
 
 
-TESTS = {"picture": test_picture, "leave": test_leave, "cookies": test_cookies}
+TESTS = {"picture": test_picture, "leave": test_leave, "keys": test_keys, "cookies": test_cookies}
 
 
 if __name__ == "__main__":
