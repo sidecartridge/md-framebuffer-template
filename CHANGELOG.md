@@ -13,6 +13,8 @@
   with one.
 - Leaving to GEM on an ST with 512 KB: what the app had saved of TOS's lay on top of its own
   variables there, so the way out put back garbage and the desktop never came.
+  What it saves of TOS's now has a place of its own, `UFW_TOS_PALETTE` and `UFW_SAVE` in
+  `userfw.s` (`$77F96`-`$77FD7`): an app that keeps data of its own there must move one of them.
 - Leaving to GEM gives TOS its colours back, and the app no longer leaves the keyboard set to
   report the shift keys with every key (`_conterm`).
 
