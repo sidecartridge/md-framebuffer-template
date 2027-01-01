@@ -30,9 +30,8 @@ backgrounds, text, and a few moments of anything that changes its colours.
 
 ## 2. Choose the colours with `pcs`
 
-`pcs` comes with AGT, in its `bin` folder, for Windows, macOS and Linux (`aarch64`). It is not included here.
-The atarist-toolkit-docker image carries AGT too, in `/agtools`, but only the Linux `aarch64` build of
-`pcs`, which `stcmd` cannot run today.
+`pcs` is the PhotoChrome converter by AGT's author. Get it for Windows, macOS or Linux from
+[its page](http://www.leonik.net/dml/sec_pcs.py). It is not included here.
 In the folder with the pictures:
 
 ```sh
@@ -40,6 +39,9 @@ pcs -cd ste -ccincap 8192 -ccmode 3 -ccfields 2 -ccrounds 5 -ccout colours \
     -ccsat 1.0 -ccpopctrl 0.5 -ccapc 0.75 -ccdpc 0.75 -ccdcs 0.0001 -ccdls 0.1 \
     -ccl 0=0:0:0 *.png
 ```
+
+Use a folder that holds only those pictures: `pcs` writes its own PNGs there, and a second run would take
+them in.
 
 This is how AGT's own demos do it. It takes a minute or more and writes `colours.ccp` (the palette),
 `colours.ccs` (the pairs) and `colours.ccr` (the pair for every colour). Keep the three files:
@@ -53,7 +55,8 @@ other pictures or options give other colours.
 | `-ccrounds 5` | More rounds search longer. |
 | `-ccdls 0.1` | How much a difference in brightness inside a pair counts against it. |
 
-`swatch_pairs.png` shows the colours you got. We used version 6.43.test, of September 2022.
+`swatch_pairs.png` shows the colours you got. The demo's colours come from version
+6.43.test, of September 2022, which came with AGT; we have not tried a newer one.
 
 ## 3. Make the header
 
@@ -69,6 +72,7 @@ flash for the two: delete the one you do not need.
 ## 4. Show it
 
 ```c
+#include "audio.h"
 #include "fb.h"
 #include "fb_chunked.h"
 #include "scene.h"
@@ -89,12 +93,16 @@ static void draw_castle(int field) {
 /* Every frame: */
 draw_castle(0);
 fb_publish_field(FB_FIELD_A, scene_palette);
+audio_render_frame();
 draw_castle(1);
 fb_publish_field(FB_FIELD_B, scene_palette);
 ```
 
 Text and anything in a single colour need no pair: draw them the same in both fields, and they do not
-flicker. `fb_publish()` goes back to ordinary frames.
+flicker. `fb_publish()` goes back to ordinary frames, which use the palette of `palette_set()`.
+
+The `audio_render_frame()` between the fields is next to the one of your main loop: in the 25 fps profile a
+pair takes 80 ms, longer than the sound can wait.
 
 ## Games and scenes that move
 
@@ -104,10 +112,13 @@ flicker. `fb_publish()` goes back to ordinary frames.
 - **Scenes drawn by code:** work out a shade for each pixel, and look its pair up in a table.
   `rp/src/demo_dualfield.c` (menu entry 8) does that, and `tools/dualfield_sunset.py` makes its table.
 - **Time:** a pair takes two frames, so the picture moves at most 25 times a second, 12.5 in the 25 fps
-  profile. Draw both fields for the same moment.
+  profile. Draw both fields for the same moment. On a plain ST with sound the copy barely fits a frame,
+  and a pair can take four: then it moves half as fast, with the same flicker. Without sound, or on an
+  STE, there is room.
 
 ## Limits
 
 - For an ST or an STE, their Mega models included. Nobody has tried it on a TT or a Falcon.
 - It uses 64 KB more of the ST's RAM, `$5F000`-`$6ECFF`.
-- Judge the flicker on a real machine and a real screen.
+- So far it has run only in an emulator, as an ST and an STE. Judge the flicker on a real machine and a real
+  screen.

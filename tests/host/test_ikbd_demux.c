@@ -202,6 +202,25 @@ static void test_overrun(void) {
   CHECK_EQ(d.guards, 1);
 }
 
+/* A byte stuck in the ACIA at the start (userfw_vbl): the ST drops it and
+ * reports the loss after its count, which has not changed. What follows may
+ * be the rest of a mouse packet: no key. Reported before the count, the
+ * guard would end with it. */
+static void test_loss_after_the_count(void) {
+  for (int vbls = 0; vbls < 2; vbls++) {   /* the first VBL, or a later one */
+    fresh();
+    ikbd_demux_session(&d);
+    for (int i = 0; i <= vbls; i++) ikbd_demux_tick(&d, 0);
+    ikbd_demux_loss(&d, IKBD_RESYNC_OVERRUN);
+    FEED(0x01, 0x02);                      /* dx, dy: ESC and 1 as keys */
+    ikbd_demux_tick(&d, 2);
+    CHECK_EQ(event_count, 0);
+    ikbd_demux_tick(&d, 2);                /* a quiet frame */
+    FEED(0x1E);
+    CHECK_EQ(event_count, 1);
+  }
+}
+
 static void test_releases_pass_the_guard(void) {
   fresh();
   ikbd_demux_tick(&d, 0);
@@ -609,6 +628,7 @@ int main(void) {
   test_mouse_and_joystick1();
   test_devices_released();
   test_overrun();
+  test_loss_after_the_count();
   test_releases_pass_the_guard();
   test_count_mismatch();
   test_count_wraps();

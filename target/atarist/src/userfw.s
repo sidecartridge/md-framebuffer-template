@@ -1319,15 +1319,33 @@ userfw:
 .field_copied:
     move.w  UFW_FIELD_TAKEN, d3
     cmp.w   #FIELD_A, d3
-    beq     .frame_ack                    ; half a pair
+    bne.s   .field_whole
+    tst.w   FIELD_ADDR                    ; still this frame's: no ack yet
+    bne     .frame_ack                    ; half a pair
+    bra.s   .field_turn                   ; an ordinary frame after a lone A
+.field_whole:
     cmp.w   #FIELD_B, d3
-    bne.s   .field_left
+    bne.s   .field_turn
     tst.w   UFW_FIELD_ON
-    beq.s   .field_start
+    beq.s   .field_turn
     move.w  #1, UFW_FIELD_READY
     bra     .frame_ack
-.field_start:                             ; the first pair: its field A is next
-    move.w  UFW_FIELD_NEXT, d0
+
+    ; From ordinary frames to fields or back. The shifter takes an address just
+    ; before the VBL and a palette at once: this late in the frame the address
+    ; could miss it, and a picture would show in the other's colours. So wait
+    ; for the next VBL, and take no new frame in that one: the old page is on
+    ; screen until it ends.
+.field_turn:
+    tst.b   VBLSYNC_ADDR
+    move.w  #-1, UFW_VBL_FLAG
+.field_wait:
+    stop    #$2300
+    tst.w   UFW_VBL_FLAG
+    bne.s   .field_wait
+    cmp.w   #FIELD_B, d3
+    bne.s   .field_left
+    move.w  UFW_FIELD_NEXT, d0            ; the first pair: its field A is next
     not.w   d0
     and.w   #FIELD_PAIR, d0
     lea     UFW_FIELD_ENTRIES + FIELD_ENTRY_PAGE, a1
@@ -1337,7 +1355,7 @@ userfw:
     move.w  d0, UFW_FIELD_NEXT
     move.w  #1, UFW_FIELD_ON
     move.w  #$2300, sr
-    bra     .frame_ack
+    bra     .input_check
 .field_left:
     ; An ordinary frame again: it shows from the next VBL, in PALETTE_ADDR's
     ; colours. In one of the fields' own pages it is the only one there: the
@@ -1352,15 +1370,18 @@ userfw:
     move.w  #$2300, sr
     move.l  #UFW_SCREEN_A, d1
     move.w  #FIELD_PAIR, d2               ; the pair on screen
+    move.w  #FIELD_LEFT, d3
     cmpa.l  d1, a5
     blo.s   .field_page
-    move.l  #UFW_SCREEN_B, d1
+    move.l  a5, d1                        ; the other page of the two
+    eor.l   #UFW_SCREEN_XOR, d1
     clr.w   d2
-    clr.w   UFW_FIELD_TAKEN
+    clr.w   d3
 .field_page:
     move.l  d1, UFW_SCREEN_PAGE
     move.w  d2, UFW_FIELD_NEXT
-    bra     .frame_ack
+    move.w  d3, UFW_FIELD_TAKEN
+    bra     .input_check
 
     ; --- CMD_RESET: cold-reset the ST, from RAM -------------------
     ;
@@ -1406,6 +1427,12 @@ userfw:
 ; firing. The ACIA IRQ ($118) is userfw's own (userfw_acia_irq), so
 ; GEMDOS's keyboard buffer is no longer filled; the keys go to the RP.
 userfw_vbl:
+    ifne    TIME_STUDY
+    movem.l d0-d2/a1, -(sp)
+    moveq   #STUDY_POINT_VBL, d2
+    bsr     study_report
+    movem.l (sp)+, d0-d2/a1
+    endc
     ; The fields first, in the vertical blank and with Timer-B still allowed:
     ; A0 is not touched here. About 50 us.
     tst.w   UFW_FIELD_ON
@@ -1444,12 +1471,19 @@ userfw_vbl:
     ; so every byte it counted was forwarded before the report.
     move.w  #$2700, sr
     addq.w  #1, UFW_VBL_COUNT
+    move.l  d0, -(sp)
+    moveq   #0, d0
+    move.b  UFW_IKBD_COUNT+1, d0
+    movea.l #IKBD_COUNT_WINDOW, a0
+    tst.b   (a0, d0.w)
 
     ; A byte in the keyboard ACIA with no interrupt pending: the MFP never saw
     ; an edge, because the line was low already (a byte that came while the
     ; IKBD settled at the start, before the interrupt was on; or an overrun).
     ; It would stay low, and no later byte would interrupt either: read it, and
     ; report it as lost. Read again next VBL if the ACIA still holds the line.
+    ; After the count: the report of a loss starts the decoder's guard, and a
+    ; count that has not changed ends it (ikbd_demux_tick()).
     btst    #0, ACIA_KBD_STATUS.w
     beq.s   .ikbd_served
     btst    #MFP_GPIP4_BIT, MFP_IPRB.w
@@ -1457,17 +1491,7 @@ userfw_vbl:
     tst.b   ACIA_KBD_DATA.w
     tst.b   IKBD_OVERRUN_ADDR
 .ikbd_served:
-    ifne    TIME_STUDY
-    movem.l d0-d2/a1, -(sp)
-    moveq   #STUDY_POINT_VBL, d2
-    bsr     study_report
-    movem.l (sp)+, d0-d2/a1
-    endc
-    move.l  d0, -(sp)
-    moveq   #0, d0
-    move.b  UFW_IKBD_COUNT+1, d0
-    movea.l #IKBD_COUNT_WINDOW, a0
-    tst.b   (a0, d0.w)
+
     move.w  UFW_AUDIO_SLICE, d0
     addq.w  #1, d0
     and.w   #AUDIO_SLICES-1, d0

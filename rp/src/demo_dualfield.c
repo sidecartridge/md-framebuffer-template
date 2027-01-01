@@ -20,6 +20,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "audio.h"
 #include "demo.h"
 #include "dualfield_sunset.h"
 #include "fb.h"
@@ -231,6 +232,7 @@ static void dualfield_render_frame(void) {
     return;
   }
   fb_publish_field(FB_FIELD_A, s_palette[0]);
+  audio_render_frame(); /* a pair takes longer than the sound's store may wait */
   draw_scene(t, 1);
   draw_labels(t);
   fb_publish_field(FB_FIELD_B, s_palette[1]);

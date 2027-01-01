@@ -87,6 +87,7 @@ ESC, KEY_5, KEY_8, SPACE, SHIFT = 0x01, 0x06, 0x09, 0x39, 0x2A
 FIELD_RAM, FIELD_RAM_SIZE = 0x5F000, 0x21000
 FIELD_ENTRIES, FIELD_SIZE, FIELD_ON, FIELD_NEXT = 0x77D00, 64, (0x77E00, 2), 0x77E02
 VBLS_A_FRAME = 0x77F8A
+FIELD_TAKEN, VBL_COUNT = 0x77E06, 0x77F90  # UFW_FIELD_TAKEN, UFW_VBL_COUNT
 FLICKER_LIMIT = 64  # of 255: brightness between the two fields of a pixel
 
 # TOS has a cookie jar from 1.06 up; an older one leaves COOKIES as it finds it.
@@ -284,6 +285,18 @@ def check_fields(emulator, report, ste, name, frames=8):
                "%.0f of 255 at most, in %d frames" % (flicker, compared))
 
 
+def fields_rate(emulator, seconds=4):
+    """The share of the VBLs that took a new field."""
+    def both():  # the two counters, read at once
+        ram = emulator.peek(VBL_COUNT, LAST_FRAME[0] + 2 - VBL_COUNT)
+        return words(ram)[0], words(ram)[-1]
+    first = both()
+    time.sleep(seconds)
+    last = both()
+    vbls, fields = (last[i] - first[i] & 0xFFFF for i in (0, 1))
+    return fields / max(vbls, 1)
+
+
 def fields_on(emulator, want, timeout=5):
     end = time.time() + timeout
     while time.time() < end:
@@ -308,6 +321,11 @@ def test_fields(emulator, report, machine, boot):
     press(emulator, SPACE)
     if not report.add(fields_on(emulator, True), "SPACE starts the fields"):
         return
+    rate = fields_rate(emulator)
+    if MACHINES[machine][2] >> 16 == 0:  # with Timer-B the copy barely fits a VBL
+        print("  new fields in %.0f%% of the VBLs: measure it on a real ST" % (100 * rate))
+    else:
+        report.add(rate > 0.9, "a new field almost every VBL", "%.0f%% of them" % (100 * rate))
     check_fields(emulator, report, ste, "on time")
     for late in (2, 3):  # field B then comes when field A's turn has passed
         emulator.poke(VBLS_A_FRAME, late.to_bytes(2, "big"))
@@ -317,6 +335,14 @@ def test_fields(emulator, report, machine, boot):
     press(emulator, SPACE)
     report.add(fields_on(emulator, False), "SPACE again: 16 colours")
     report.look.append(emulator.screenshot("sixteen"))
+    # As an app that publishes field A and then an ordinary frame leaves it.
+    path = os.path.join(emulator.work, "lone.bin")  # no poke(): userfw may
+    with open(path, "wb") as handle:                 # change it before the check
+        handle.write((1).to_bytes(2, "big"))
+    emulator.send("hatari-debug loadbin %s $%x" % (path, FIELD_TAKEN))
+    time.sleep(0.5)
+    pages = {emulator.peek(0xFF8203, 1) for _ in range(20)}
+    report.add(len(pages) == 2, "a field A alone does not stop the picture", "%d pages shown" % len(pages))
     press(emulator, SPACE)
     report.add(fields_on(emulator, True), "and the fields again")
     emulator.send("hatari-shortcut warmreset")
@@ -349,9 +375,16 @@ def test_keys(emulator, report, machine, boot):
     dead = 0
     for _ in range(STARTS):
         emulator.send("hatari-shortcut warmreset")
-        end = time.time() + 3
-        while time.time() < end:
-            press(emulator, SHIFT)
+        # Until userfw copies frames, however slow the emulator: its counter
+        # may still be the last run's for a moment, so 3 seconds at least.
+        start, before = time.time(), None
+        while time.time() < start + boot:
+            for _ in range(20):  # back to back: the gap to hit is 80 ms
+                press(emulator, SHIFT)
+            now = emulator.peek(*LAST_FRAME)
+            if time.time() > start + 3 and before not in (None, now):
+                break
+            before = now
         if not app_runs(emulator, report, boot):
             return
         dead += not key_arrives(emulator)

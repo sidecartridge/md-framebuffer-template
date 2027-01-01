@@ -39,10 +39,11 @@
 #define FB_VBLSYNC_HIMASK   0xFF00u
 /* Safety net only: must comfortably exceed the worst-case latency from
  * "counter bumped" to "m68k VBLSYNC" (up to ~2 VBLs = 40 ms when c2p
- * overruns the slack and the m68k skips a frame). Firing early would
+ * overruns the slack and the m68k skips a frame; 60 ms at 25 fps, where the
+ * ST waits a VBL when it goes from fields to ordinary frames). Firing early would
  * let the next c2p race the blit -- so keep it generous; it should
  * never fire while the m68k is actually running. */
-#define FB_VSYNC_TIMEOUT_US 60000u
+#define FB_VSYNC_TIMEOUT_US 100000u
 /* A field A waits on the ST until the pair before it is on screen: two VBLs
  * more, and twice that in the 25 fps profile. */
 #define FB_FIELD_TIMEOUT_US 200000u

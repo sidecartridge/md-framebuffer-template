@@ -362,6 +362,19 @@ class Layout(unittest.TestCase):
         palette = rp["CART_PALETTE_OFFSET"]
         self.assertTrue(offset + size <= palette or offset >= palette + rp["CART_PALETTE_SIZE"])
 
+    def test_loss_reported_after_the_count(self):
+        """userfw_vbl reports a byte it drops after its count of the bytes:
+        the other way round the decoder's guard ends as it starts
+        (test_loss_after_the_count in test_ikbd_demux.c)."""
+        with open(os.path.join(ST_SRC, "userfw.s")) as handle:
+            code = [line.split(";")[0] for line in handle]
+        start = code.index("userfw_vbl:\n")
+        handler = "".join(code[start:next(
+            i for i in range(start, len(code)) if code[i].split() == ["rte"])])
+        self.assertEqual(handler.count("IKBD_COUNT_WINDOW"), 1)
+        self.assertEqual(handler.count("IKBD_OVERRUN_ADDR"), 1)
+        self.assertLess(handler.index("IKBD_COUNT_WINDOW"), handler.index("IKBD_OVERRUN_ADDR"))
+
     def test_window_blocks_in_order(self):
         """The blocks do not overlap, and the framebuffer ends the window."""
         rp = rp_names()

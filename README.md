@@ -250,8 +250,9 @@ right 16 colours the screen as a whole does not flash, and what stays is a
 fine shimmer. `demo_dualfield.c` (menu entry 8) is the example; SPACE compares
 it with 16 colours.
 
-It is for an ST or an STE: nobody has tried it on a TT or a Falcon. It uses
-64 KB more of the ST's RAM, `$5F000`-`$6ECFF`.
+It is for an ST or an STE, and so far it has run only in an emulator: nobody has
+tried it on a TT or a Falcon. It uses 64 KB more of the ST's RAM,
+`$5F000`-`$6ECFF`.
 
 ---
 
@@ -670,8 +671,8 @@ Keep this credit in an app you make from this template.
 
 The dual field mode is the idea of [AGT, the Atari Game
 Tools](https://forums.atariage.com/topic/313943-ste-game-dev-agt/), by Douglas Little and its
-contributors. The colours of its demo were calculated with `pcs`, AGT's PhotoChrome tool, which is not
-included here. Credit AGT in an app that uses the mode.
+contributors. The colours of its demo were calculated with `pcs`, AGT's
+[PhotoChrome tool](http://www.leonik.net/dml/sec_pcs.py), which is not included here. Credit AGT in an app that uses the mode.
 
 ## License
 

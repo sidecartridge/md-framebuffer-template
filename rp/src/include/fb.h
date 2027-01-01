@@ -113,7 +113,8 @@ enum FB_FIELD { FB_FIELD_A, FB_FIELD_B };
  *
  *         The palette is copied with the frame: palette_set() has no effect
  *         while fields are on screen. The ST uses 64 KB more of its RAM,
- *         $5F000-$6ECFF. Tried on an ST and an STE only. */
+ *         $5F000-$6ECFF. Tried in an emulator only,
+ *         as an ST and an STE. */
 void fb_publish_field(enum FB_FIELD field, const uint16_t palette[16]);
 
 /** @brief Drain the ROM3 commemul ring once, routing each captured
