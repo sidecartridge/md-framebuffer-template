@@ -8,6 +8,9 @@
   at 50 Hz while the app does and gets 60 Hz back on the way out to GEM. At 60 Hz the YM lost a
   sixth of the sound and the full-screen copy did not fit in a frame. Not tried yet on a display
   that only takes 60 Hz; `VIDEO_FORCE_50HZ = 0` in `userfw.s` leaves the frequency alone.
+- With TOS 1.00 to 1.04 the app no longer follows a cookie jar address an earlier program left
+  behind: after a reset it could crash the start. The jar is read from TOS 1.06 up, the first
+  with one.
 - Leaving to GEM on an ST with 512 KB: what the app had saved of TOS's lay on top of its own
   variables there, so the way out put back garbage. Found by reading the code.
 - Leaving to GEM gives TOS its colours back, and the app no longer leaves the keyboard set to
