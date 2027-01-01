@@ -31,6 +31,8 @@ backgrounds, text, and a few moments of anything that changes its colours.
 ## 2. Choose the colours with `pcs`
 
 `pcs` comes with AGT, in its `bin` folder, for Windows, macOS and Linux (`aarch64`). It is not included here.
+The atarist-toolkit-docker image carries AGT too, in `/agtools`, but only the Linux `aarch64` build of
+`pcs`, which `stcmd` cannot run today.
 In the folder with the pictures:
 
 ```sh

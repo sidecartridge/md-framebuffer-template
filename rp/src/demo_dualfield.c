@@ -67,7 +67,7 @@ static uint8_t s_bell[64];                        /* 255..0 */
 static uint8_t s_root[FB_CHUNKED_H - HORIZON];    /* a phase for each sea row */
 static uint8_t s_height[HORIZON];                 /* each sky row's shade */
 static uint8_t s_glow[GLOW_REACH / 16];           /* by distance squared / 16 */
-static uint8_t s_pairs[SUNSET_ALL];               /* for this ST and this view */
+static const uint8_t *s_pairs; /* sunset_pairs for this ST and this view */
 static uint16_t s_palette[2][PALETTE_ENTRIES];    /* fields A and B */
 
 static uint32_t ticks(void) { return (time_us_32() - s_start_us) / 20000u; }
@@ -228,7 +228,7 @@ static void set_view(view_t view) {
   s_hint_from = ticks();
   /* An STE has finer colours, and its own pairs. */
   const int ste = (st_session_machine() & 0xF0u) == ST_MACHINE_STE ? 1 : 0;
-  memcpy(s_pairs, sunset_pairs[ste][view == VIEW_DUAL ? 0 : 1], sizeof(s_pairs));
+  s_pairs = sunset_pairs[ste][view == VIEW_DUAL ? 0 : 1];
 }
 
 static void dualfield_init(void) {
