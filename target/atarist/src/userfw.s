@@ -489,7 +489,10 @@ MFP_GPIP4_BIT         equ 6          ; IERB / IMRB bit of the ACIA interrupt
 ; ROM3 reads, the TOS version's two bytes then the machine; on the hello the
 ; RP writes CMD_NOP to the sentinel and starts its session over. Windows and
 ; the machine byte: see cart_shared.h and st_session.h.
-P_COOKIES             equ $5A0        ; _p_cookies: the cookie jar, 0 on TOS 1.0x
+SYSBASE               equ $4F2        ; _sysbase: the TOS header, or TOS's copy of it in RAM
+TOS_WITH_COOKIES      equ $0106       ; the first TOS version with a cookie jar
+P_COOKIES             equ $5A0        ; _p_cookies: the cookie jar; before TOS 1.06 it
+                                      ; keeps what an old program left, also after a reset
 RESET_VECTOR_HI       equ $4          ; high word of the reset PC: $00FC on a 192 KB TOS
 TOS_ROM_192K          equ $FC0000     ; TOS header (version word at +2), 192 KB TOS
 TOS_ROM_256K          equ $E00000     ; TOS header, 256 KB TOS and later
@@ -537,6 +540,9 @@ userfw:
     lea     ST_TOS_LO_WINDOW, a0
     tst.b   (a0, d0.w)
     moveq   #0, d0                        ; no cookie jar: an ST
+    move.l  SYSBASE.w, a0
+    cmpi.w  #TOS_WITH_COOKIES, 2(a0)      ; before TOS 1.06 P_COOKIES is not TOS's
+    blo.s   .hello_send
     move.l  P_COOKIES.w, d1
     beq.s   .hello_send
     movea.l d1, a0
