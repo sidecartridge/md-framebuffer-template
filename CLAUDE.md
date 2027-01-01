@@ -255,7 +255,7 @@ For an assistant that does not read this file automatically, the same guide publ
 
 - **Never modify** `pico-sdk/`, `pico-extras/`, or `fatfs-sdk/` — they are git submodules pinned to specific upstream revisions, and the build re-pins them on every run. To change FatFs configuration, edit `rp/src/ff/ffconf.h` (project-owned override); the include path is set up so this file wins over the submodule's default.
 - Don't touch `main.c` for feature work — start in `emul.c`.
-- **Never remove the credit to Neil Rackett for EmuMD** in `README.md` ("Credits"), here or in an app made from this template: every repository that uses EmuMD credits him by name.
+- **Never remove the credit to Neil Rackett for EmuMD** in `README.md` ("Credits"), here or in an app made from this template: every repository that uses EmuMD credits Neil by name.
 - Match the existing C style (clang-format config in `.clang-format`, clang-tidy in `.clang-tidy` — both wired up via CMake when the binaries are on `PATH`).
 
 ---

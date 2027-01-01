@@ -633,7 +633,7 @@ addressing, and a dual-core band split via `fb_core1_dispatch()`.
 ## Credits
 
 [EmuMD](https://github.com/neilrackett/emumd), by [Neil Rackett](https://neilrackett.com/atarist),
-runs the firmware in his fork of Hatari.
+runs the firmware in EmuMD's fork of Hatari.
 
 Keep this credit in an app you make from this template.
 
