@@ -34,6 +34,19 @@ tools/dev/mdfw.sh run --machine st --tos <image>  # a plain ST
 After changing `target/atarist/`, rebuild it first (`target/atarist/build.sh`): the plugin takes the
 cartridge image from `rp/src/include/target_firmware.h`.
 
+## Test
+
+```sh
+export TOS_DIR="<the folder with your TOS images>"   # named as in emu.py's MACHINES
+tools/dev/emu_tests.py build
+tools/dev/emu_tests.py run                        # every test, on four machines
+tools/dev/emu_tests.py run --machine st-512k --test leave
+```
+
+`emu_tests.py` holds this app's tests: the picture on the screen, the way out to GEM, and a stale
+cookie jar on an old TOS. Replace them with your app's; `emu.py` is shared with
+md-microfirmware-template, so keep it as it is.
+
 ## What stands in for the RP2040
 
 - `fb_workers.c`: the framebuffer's Thumb workers as the C they stand for.

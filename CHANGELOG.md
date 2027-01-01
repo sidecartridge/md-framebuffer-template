@@ -25,6 +25,7 @@
 ### Tools
 
 - The firmware runs in an emulated Atari, with EmuMD, by Neil Rackett: see `emu/README.md`.
+  `tools/dev/emu_tests.py` tests it there on four machines.
 - `tools/dev/stackdepth.py` gives one answer for one build. Before, it could report less stack
   than the build needs: measure again any figure a decision rests on.
 - CI installs `stcmd` from atarist-toolkit-docker v1.5.0.
