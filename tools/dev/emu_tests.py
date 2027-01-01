@@ -217,9 +217,16 @@ def test_keys(emulator, report, machine, boot):
     dead = 0
     for _ in range(STARTS):
         emulator.send("hatari-shortcut warmreset")
-        end = time.time() + 3
-        while time.time() < end:
-            press(emulator, SHIFT)
+        # Until userfw copies frames, however slow the emulator: its counter
+        # may still be the last run's for a moment, so 3 seconds at least.
+        start, before = time.time(), None
+        while time.time() < start + boot:
+            for _ in range(20):  # back to back: the gap to hit is 80 ms
+                press(emulator, SHIFT)
+            now = emulator.peek(*LAST_FRAME)
+            if time.time() > start + 3 and before not in (None, now):
+                break
+            before = now
         if not app_runs(emulator, report, boot):
             return
         dead += not key_arrives(emulator)
