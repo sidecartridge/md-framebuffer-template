@@ -45,6 +45,9 @@
 - `tools/dev/stackdepth.py` gives one answer for one build. Before, it could report less stack
   than the build needs: measure again any figure a decision rests on.
 - CI installs `stcmd` from atarist-toolkit-docker v1.5.0.
+- `rp/build.sh` no longer deletes git's `index.lock` files before a build: one may belong to a git
+  command still running in the repository. If a lock is in the way, git stops the build and names
+  the file. An app made from this template has its own copy of the script: take the line out there too.
 
 ### Release
 
