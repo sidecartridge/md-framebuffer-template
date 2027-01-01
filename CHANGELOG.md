@@ -1,9 +1,32 @@
 # Changelog
 
-## v1.1.1 (unreleased)
+## v1.2.0 (unreleased)
+
+### On the Atari
+
+- An ST or an STE (their Mega models too) whose TOS starts at 60 Hz, such as the US ones, runs
+  at 50 Hz while the app does and gets 60 Hz back on the way out to GEM. At 60 Hz the YM lost a
+  sixth of the sound and the full-screen copy did not fit in a frame. Not tried yet on a display
+  that only takes 60 Hz; `VIDEO_FORCE_50HZ = 0` in `userfw.s` leaves the frequency alone.
+- Leaving to GEM gives TOS its colours back, and the app no longer leaves the keyboard set to
+  report the shift keys with every key (`_conterm`).
+
+### Settings
+
+- The global settings' defaults are read within their table, and every stored setting is read,
+  not only as many as there are defaults.
+- A stored key is read within its bounds.
+
+### Tools
+
+- `tools/dev/stackdepth.py` gives one answer for one build. Before, it could report less stack
+  than the build needs: measure again any figure a decision rests on.
+- CI installs `stcmd` from atarist-toolkit-docker v1.5.0.
 
 ### Release
 
+- `desc/app.json` is valid JSON: a comma too many carried over into the descriptor every
+  build makes from it.
 - `make tag` checks the settings version first. It runs the new `make check-release`, which
   stops with an error unless `ACONFIG_VERSION_NUMBER` in `rp/src/include/aconfig.h` equals
   `RELEASE_ACONFIG_VERSION` in the `Makefile` (1), so a value used only while developing never
