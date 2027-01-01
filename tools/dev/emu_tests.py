@@ -13,6 +13,8 @@ app's own: replace its tests with yours, and keep emu.py as it is.
   framebuffer and the palette the cartridge serves;
 - leave: 50 Hz while the app runs, and on the way out to GEM TOS's vectors,
   palette, screen and frequency as they were, with the ST still running;
+- fields: in the dual field demo, every frame is one field in its own palette,
+  also when a pair is late, after an ST reset and on the way back to the menu;
 - keys: keys typed while the app starts do not leave the keyboard dead;
 - cookies: a TOS with no cookie jar, and what an old program left in its place.
 """
@@ -77,7 +79,15 @@ SHIFTER_PALETTE = (0xFF8240, 32)
 SETSCREEN = bytes.fromhex("2f3900077fe82f3900077fe8")
 TOS_HERTZ = {"st": 60, "st-512k": 60, "ste": 60, "megaste": 60}  # US images
 
-ESC, KEY_5, SHIFT = 0x01, 0x06, 0x2A
+ESC, KEY_5, KEY_8, SPACE, SHIFT = 0x01, 0x06, 0x09, 0x39, 0x2A
+
+# The dual field (UFW_FIELD_* in userfw.s): all four pages and the DMA ring,
+# the entries of the two pairs, whether a pair is on screen, and the VBLs a
+# frame takes at least (UFW_VBLS_A_FRAME).
+FIELD_RAM, FIELD_RAM_SIZE = 0x5F000, 0x21000
+FIELD_ENTRIES, FIELD_SIZE, FIELD_ON, FIELD_NEXT = 0x77D00, 64, (0x77E00, 2), 0x77E02
+VBLS_A_FRAME = 0x77F8A
+FLICKER_LIMIT = 64  # of 255: brightness between the two fields of a pixel
 
 # TOS has a cookie jar from 1.06 up; an older one leaves COOKIES as it finds it.
 COOKIES, OLD_JAR = 0x5A0, 0x40000
@@ -101,7 +111,12 @@ def framebuffer_rows(window, ste):
     data = window[FRAMEBUFFER:FRAMEBUFFER + ROW * HEIGHT]
     picture = b"".join(data[i * CHUNK:(i + 1) * CHUNK] for i in reversed(range(CHUNKS)))
     picture += data[CHUNKS * CHUNK:]
-    colours = [rgb(word, ste) for word in words(window[PALETTE:PALETTE + 32])]
+    return planar_rows(picture, window[PALETTE:PALETTE + 32], ste)
+
+
+def planar_rows(picture, palette, ste):
+    """An ST low resolution picture in RGB rows."""
+    colours = [rgb(word, ste) for word in words(palette)]
     rows = []
     for y in range(HEIGHT):
         planes = words(picture[y * ROW:(y + 1) * ROW])
@@ -140,9 +155,12 @@ def test_picture(emulator, report, machine, boot):
     swapped; and the menu, which never stands still."""
     if not app_runs(emulator, report, boot):
         return
+    still_picture(emulator, report, MACHINES[machine][2] >> 16 == 1)
+
+
+def still_picture(emulator, report, ste):
     press(emulator, KEY_5)  # the input test: nothing moves until something is pressed
     time.sleep(3)
-    ste = MACHINES[machine][2] >> 16 == 1
     place = None
     for _ in range(10):
         before = emulator.cartridge()
@@ -200,6 +218,120 @@ def test_leave(emulator, report, machine, boot):
     report.add(emulator.alive(), "the ST is running")
     time.sleep(10)
     report.look.append(emulator.screenshot("gem"))
+
+
+def frame_shown(emulator, name):
+    """At the start of a VBL interrupt: a screenshot of the frame that has just
+    been shown, the shifter's palette, still that frame's, and the ST's RAM."""
+    files = [os.path.join(emulator.work, name + end) for end in (".ram", ".pal", ".png")]
+    for path in files:
+        if os.path.exists(path):
+            os.remove(path)
+    script = os.path.join(emulator.work, name + ".ini")
+    with open(script, "w") as handle:
+        handle.write("savebin %s $%x %d\nsavebin %s $%x 32\nscreenshot %s\n" % (
+            files[0], FIELD_RAM, FIELD_RAM_SIZE, files[1], SHIFTER_PALETTE[0], files[2]))
+    emulator.send("hatari-debug breakpoint pc = $%x :once :trace :file %s" % (
+        emulator.long(0x70), script))
+    return [emulator.result(path, size)
+            for path, size in zip(files, (FIELD_RAM_SIZE, 32, 100))]
+
+
+def held(palette, ste):
+    """What the shifter keeps of a palette: an ST has no fourth bit."""
+    return [word & (0xFFF if ste else 0x777) for word in words(palette)]
+
+
+def brightness(colour):
+    return (299 * colour[0] + 587 * colour[1] + 114 * colour[2]) / 1000
+
+
+def check_fields(emulator, report, ste, name, frames=8):
+    """Each frame must be one page of a pair in that entry's palette."""
+    seen, pictures, wrong, flicker, compared = set(), set(), 0, 0, 0
+    for number in range(frames):
+        ram, palette, shot = frame_shown(emulator, "field-%d" % number)
+        ram, palette, screen = read(ram), read(palette), read_png(shot)
+        found = None
+        fields = []
+        for entry in range(4):
+            at = FIELD_ENTRIES + entry * FIELD_SIZE - FIELD_RAM
+            page = int.from_bytes(ram[at + 32:at + 36], "big") - FIELD_RAM
+            picture = ram[page:page + ROW * HEIGHT]
+            rows = planar_rows(picture, ram[at:at + 32], ste)
+            fields.append(rows)
+            if held(ram[at:at + 32], ste) == held(palette, ste) and find_pixels(screen, rows, 3):
+                found = entry
+                pictures.add(picture)
+        if found is None:
+            wrong += 1
+            continue
+        seen.add(found & 1)
+        pair = found & 2
+        at = FIELD_NEXT - FIELD_RAM
+        if int.from_bytes(ram[at:at + 2], "big") // FIELD_SIZE & 2 != pair:
+            continue  # the last of its pair: field A's page is being filled again
+        compared += 1
+        flicker = max([flicker] + [
+            abs(brightness(a[x:x + 3]) - brightness(b[x:x + 3]))
+            for a, b in zip(fields[pair], fields[pair + 1]) for x in range(0, len(a), 3)
+            if a[x:x + 3] != b[x:x + 3]])
+    report.add(wrong == 0, name + ": every frame is one field in its own palette",
+               "%d of %d are not" % (wrong, frames) if wrong else "")
+    report.add(seen == {0, 1} and len(pictures) > 2, name + ": both fields show, and they move",
+               "fields %s, %d pictures" % (sorted(seen), len(pictures)))
+    report.add(compared and flicker <= FLICKER_LIMIT, name + ": the two fields are close in brightness",
+               "%.0f of 255 at most, in %d frames" % (flicker, compared))
+
+
+def fields_on(emulator, want, timeout=5):
+    end = time.time() + timeout
+    while time.time() < end:
+        if (emulator.peek(*FIELD_ON) != bytes(2)) == want:
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def test_fields(emulator, report, machine, boot):
+    """The dual field demo. Must fail: userfw with the palette and the address
+    of the same field in one VBL, as if the shifter took both at once."""
+    ste = MACHINES[machine][2] >> 16 == 1
+    if not app_runs(emulator, report, boot):
+        return
+    # Every frame drawn, at the ST's speed: fast forward skips most of them.
+    emulator.send("hatari-option --fast-forward off")
+    emulator.send("hatari-option --frameskips 0")
+    press(emulator, KEY_8)
+    report.add(not fields_on(emulator, True, 3), "the warning waits for a key")
+    report.look.append(emulator.screenshot("warning"))
+    press(emulator, SPACE)
+    if not report.add(fields_on(emulator, True), "SPACE starts the fields"):
+        return
+    check_fields(emulator, report, ste, "on time")
+    for late in (2, 3):  # field B then comes when field A's turn has passed
+        emulator.poke(VBLS_A_FRAME, late.to_bytes(2, "big"))
+        check_fields(emulator, report, ste, "a frame every %d VBLs" % late)
+    emulator.poke(VBLS_A_FRAME, (1).to_bytes(2, "big"))
+
+    press(emulator, SPACE)
+    report.add(fields_on(emulator, False), "SPACE again: 16 colours")
+    report.look.append(emulator.screenshot("sixteen"))
+    press(emulator, SPACE)
+    report.add(fields_on(emulator, True), "and the fields again")
+    emulator.send("hatari-shortcut warmreset")
+    time.sleep(2)
+    if not app_runs(emulator, report, boot):
+        return
+    report.add(fields_on(emulator, False), "an ST reset goes back to the menu")
+    press(emulator, KEY_8)
+    time.sleep(1)
+    press(emulator, SPACE)
+    report.add(fields_on(emulator, True), "the fields start after the reset")
+    press(emulator, ESC)
+    report.add(fields_on(emulator, False), "ESC leaves them")
+    time.sleep(1)
+    still_picture(emulator, report, ste)
 
 
 def test_keys(emulator, report, machine, boot):
@@ -264,7 +396,8 @@ def test_cookies(emulator, report, machine, boot):
             return
 
 
-TESTS = {"picture": test_picture, "leave": test_leave, "keys": test_keys, "cookies": test_cookies}
+TESTS = {"picture": test_picture, "fields": test_fields, "leave": test_leave, "keys": test_keys,
+         "cookies": test_cookies}
 
 
 if __name__ == "__main__":

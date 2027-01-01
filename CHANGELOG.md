@@ -2,6 +2,17 @@
 
 ## v1.2.0 (unreleased)
 
+### New
+
+- Dual field: two pictures of 16 colours shown on alternate frames, so that the eye mixes them into
+  more (`fb_publish_field()` in `fb.h`). The mode is the idea of AGT, the Atari Game Tools, by Douglas
+  Little and its contributors. Menu entry 8 is a demo, a sunset over the sea, with a key to compare it
+  with 16 colours. **It flickers, 25 times a second, which can cause seizures in people with
+  photosensitive epilepsy:** the demo warns first and starts only when a key is pressed. For an ST or
+  an STE; not tried on a TT or a Falcon.
+- `docs/dual-field.md` says how to get a dual field palette for your own pictures with AGT's colour
+  tool, and the new `tools/png_to_dualfield.py` turns them into a header.
+
 ### On the Atari
 
 - An ST or an STE (their Mega models too) whose TOS starts at 60 Hz, such as the US ones, runs

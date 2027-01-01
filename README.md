@@ -106,8 +106,9 @@ rp/src/demo_sprites.c         rp/src/include/solid3d.h
 rp/src/demo_cojorotozoom.c    rp/src/include/sprites_data.h
 rp/src/demo_input.c           rp/src/include/cojo_texture.h
 rp/src/demo_games.c           rp/src/include/cojo_font.h
-                              rp/src/include/diego_sprite.h
+rp/src/demo_dualfield.c       rp/src/include/diego_sprite.h
                               rp/src/include/uridium_surface.h
+                              rp/src/include/dualfield_sunset.h
 ```
 
 Keep `tools/png_to_bitmap.py`, `tools/png_to_texture.py` and
@@ -221,6 +222,36 @@ blitter) the 68000 copies: the blitter holds the CPU off, Timer-B's samples
 come late and the sound gets rough. `fb_set_copy_mode(CART_BLIT_MODE_BLITTER, 0)`
 takes the blitter anyway, for an app without sound (about 3 ms more on a
 Mega ST); `CART_BLIT_MODE_CPU` keeps the 68000.
+
+### More than 16 colours: dual field (`fb.h`)
+
+```c
+void fb_publish_field(enum FB_FIELD field, const uint16_t palette[16]);
+```
+
+The ST shows two pictures on alternate frames, each in its own 16 colours,
+and the eye mixes them. The mode is the idea of AGT, the Atari Game Tools, by
+Douglas Little and its contributors. For every picture draw and publish
+`FB_FIELD_A`, then draw and publish `FB_FIELD_B`; `fb_publish()` goes back to
+ordinary frames. The fields alternate at 50 Hz however late your app is; a new
+pair shows at most 25 times a second (12.5 in the 25 fps profile).
+
+> **Warning: dual field flickers, 25 times a second.** Flicker can cause
+> seizures in people with photosensitive epilepsy. Warn people before it
+> starts, and let them choose.
+>
+> An emulator, or a screen that does not run at 50 Hz, can show the fields
+> more slowly, which is worse: do not judge the flicker, or leave it running,
+> there.
+
+**[docs/dual-field.md](docs/dual-field.md) says how to get the palette for
+your own pictures, with AGT's colour tool, and how to draw them.** With the
+right 16 colours the screen as a whole does not flash, and what stays is a
+fine shimmer. `demo_dualfield.c` (menu entry 8) is the example; SPACE compares
+it with 16 colours.
+
+It is for an ST or an STE: nobody has tried it on a TT or a Falcon. It uses
+64 KB more of the ST's RAM, `$5F000`-`$6ECFF`.
 
 ---
 
@@ -636,6 +667,11 @@ addressing, and a dual-core band split via `fb_core1_dispatch()`.
 runs the firmware in EmuMD's fork of Hatari.
 
 Keep this credit in an app you make from this template.
+
+The dual field mode is the idea of [AGT, the Atari Game
+Tools](https://forums.atariage.com/topic/313943-ste-game-dev-agt/), by Douglas Little and its
+contributors. The colours of its demo were calculated with `pcs`, AGT's PhotoChrome tool, which is not
+included here. Credit AGT in an app that uses the mode.
 
 ## License
 

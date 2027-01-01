@@ -144,6 +144,20 @@
 #define CART_PALETTE_ENTRIES             16
 #define CART_PALETTE_SIZE                (CART_PALETTE_ENTRIES * 2)  /* 32 B */
 
+/* Dual field (fb_publish_field()): two pictures with a palette each, shown
+ * on alternate VBLs. CART_FIELD_OFFSET, slot 9 of SHARED_VARIABLES, says what
+ * the frame in the cart framebuffer is, written with every frame before its
+ * counter: an ordinary one (0, what the window's erase leaves), field A or
+ * field B. A then B make a pair. CART_FIELD_PALETTE_OFFSET, slots 20..27, is
+ * that field's palette: the ST copies it before it acks the frame. */
+#define CART_FIELD_OFFSET                                                     \
+  (CART_SHARED_VARIABLES_OFFSET + (9 * 4))       /* $4034 */
+#define CART_FIELD_NONE                  0u
+#define CART_FIELD_A                     1u
+#define CART_FIELD_B                     2u
+#define CART_FIELD_PALETTE_OFFSET                                             \
+  (CART_SHARED_VARIABLES_OFFSET + (20 * 4))      /* $4060 */
+
 /* Audio sample buffer, used one of two ways (audio.c):
  *   - the YM: (vA, vB) YM2149 volume pairs, two bytes per sample for
  *     channels A and B. The m68k Timer-B IRQ handler fires at the profile's

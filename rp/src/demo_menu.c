@@ -107,7 +107,7 @@ static demo_state_t s_state;
 static const demo_module_t *s_active;
 static int s_menu_sel; /* highlighted menu item (0..MENU_ITEM_COUNT-1) */
 
-#define MENU_ITEM_COUNT 7
+#define MENU_ITEM_COUNT 8
 static const demo_module_t *const s_menu[MENU_ITEM_COUNT] = {
     &demo_parallax,
     &demo_3d,
@@ -116,13 +116,14 @@ static const demo_module_t *const s_menu[MENU_ITEM_COUNT] = {
     &demo_input,
     &demo_arena,
     &demo_zap,
+    &demo_dualfield,
 };
 
 /* IKBD scancodes for the menu hotkeys. ESC = $01 is the back/exit
- * key; 1..7 = $02..$08 on the unshifted top row. */
+ * key; 1..8 = $02..$09 on the unshifted top row. */
 #define IKBD_SC_ESC 0x01u
 #define IKBD_SC_1   0x02u
-#define IKBD_SC_7   0x08u
+#define IKBD_SC_8   0x09u
 #define IKBD_SC_D   0x20u  /* hidden: toggle DRAW/C2P readout (menu + demos) */
 #define IKBD_SC_B   0x30u  /* B = return to Booster (menu only) */
 #define IKBD_SC_RET 0x1Cu  /* Return = launch the highlighted item */
@@ -270,10 +271,10 @@ static void __not_in_flash_func(render_menu)(void) {
   static const char *const items[MENU_ITEM_COUNT] = {
       "1.  Uridium scroll", "2.  3D Solid",  "3.  Multi-sprite swarm",
       "4.  Cojorotozoom",   "5.  Input test", "6.  Arena (joystick)",
-      "7.  Zap (mouse)"};
+      "7.  Zap (mouse)",     "8.  Dual field sunset"};
   font_align(FONT_ALIGN_LEFT);
   for (int i = 0; i < MENU_ITEM_COUNT; i++) {
-    int iy = 46 + i * 13;
+    int iy = 44 + i * 12;
     if (i == s_menu_sel) {
       fb_fill_rect(56, iy - 2, 208, 12, 14); /* amber highlight bar */
       font_set_color(15);                    /* dark text on the bar */
@@ -418,7 +419,7 @@ void demo_dispatcher_handle_key(const ikbd_key_event_t *k) {
         launch_demo((unsigned)s_menu_sel);
         break;
       default:
-        if (k->scancode >= IKBD_SC_1 && k->scancode <= IKBD_SC_7) {
+        if (k->scancode >= IKBD_SC_1 && k->scancode <= IKBD_SC_8) {
           launch_demo((unsigned)(k->scancode - IKBD_SC_1));
         }
         break;

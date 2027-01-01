@@ -175,6 +175,12 @@ PAIRS = [
      lambda rp: rp["CART_AUDIO_OUT_OFFSET"]),
     ("audio output: auto", lambda st: st["AUDIO_OUT_AUTO"], lambda rp: rp["CART_AUDIO_OUT_AUTO"]),
     ("audio output: YM", lambda st: st["AUDIO_OUT_YM"], lambda rp: rp["CART_AUDIO_OUT_YM"]),
+    ("field word", lambda st: window(st, "FIELD_ADDR"), lambda rp: rp["CART_FIELD_OFFSET"]),
+    ("field: none", lambda st: st["FIELD_NONE"], lambda rp: rp["CART_FIELD_NONE"]),
+    ("field: A", lambda st: st["FIELD_A"], lambda rp: rp["CART_FIELD_A"]),
+    ("field: B", lambda st: st["FIELD_B"], lambda rp: rp["CART_FIELD_B"]),
+    ("field palette", lambda st: window(st, "FIELD_PALETTE_ADDR"),
+     lambda rp: rp["CART_FIELD_PALETTE_OFFSET"]),
     ("copy mode word", lambda st: window(st, "BLIT_MODE_ADDR"),
      lambda rp: rp["CART_BLIT_MODE_OFFSET"]),
     ("copy mode: auto", lambda st: st["BLIT_MODE_AUTO"], lambda rp: rp["CART_BLIT_MODE_AUTO"]),
@@ -308,6 +314,29 @@ class Layout(unittest.TestCase):
                 self.assertLess(lead, ring // 2)
                 self.assertGreaterEqual(lead, 3 * rp[f"CART_PROFILE_{p}_DMA_RATE_HZ"] // 50)
                 self.assertTrue(st[f"PROFILE_{p}_DMA_MODE"] & 0x80, "mono")
+
+    def test_st_ram_areas_apart(self):
+        """The areas of the ST's RAM userfw uses do not overlap, nor the screen
+        TOS has on an ST with 512 KB, except screen B, which is that screen."""
+        st = st_names()
+        long, word = 4, 2
+        sizes = {"UFW_SCREEN_A": 32000, "UFW_SCREEN_B": 32000,
+                 "UFW_FIELD_PAGE_A": 32000, "UFW_FIELD_PAGE_B": 32000,
+                 "UFW_FIELD_ENTRIES": 2 * st["FIELD_PAIR"],
+                 "UFW_DMA_RING": st["AUDIO_DMA_RING_BYTES"], "UFW_RESET_STUB": 128,
+                 "UFW_TOS_PALETTE": st["PALETTE_SIZE"], "UFW_SAVE": 32,
+                 "UFW_VBL_VEC_SAVE": long, "UFW_PHYSBASE_SAVE": long, "UFW_SCREEN_PAGE": long}
+        not_addresses = {"UFW_SCREEN_XOR", "UFW_PRE_RESET_WAIT"}
+        areas = sorted((value, value + sizes.get(name, word), name)
+                       for name, value in st.items()
+                       if name.startswith("UFW_") and name not in not_addresses)
+        self.assertGreater(len(areas), 25, "the names are no longer found")
+        for (_, end, name), (start, _, following) in zip(areas, areas[1:]):
+            with self.subTest(f"{name} then {following}"):
+                self.assertLessEqual(end, start, f"{name} ends at ${end:X}, in {following}")
+        for start, end, name in areas:
+            if name != "UFW_SCREEN_B":
+                self.assertLessEqual(end, 0x78000, f"{name} is in TOS's screen on 512 KB")
 
     def test_rom3_windows_distinct(self):
         """Every ROM3 signalling window has a high byte of its own."""

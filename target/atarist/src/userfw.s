@@ -289,6 +289,28 @@ UFW_SCREEN_A          equ $00070000
 UFW_SCREEN_B          equ $00078000
 UFW_SCREEN_XOR        equ (UFW_SCREEN_A ^ UFW_SCREEN_B)
 
+; Dual field (see FIELD_ADDR). Two pairs of pages, the one on screen and the
+; one being filled: the two pages above, and two more below the DMA ring. Once
+; a pair is whole, userfw_vbl alone writes the palette and the video base: at
+; every VBL the palette of the field that starts now and the address of the
+; next one, since the shifter takes an address a frame later than a colour. It
+; changes pair only when a field A is next, so a late copy repeats the old
+; pair and never shows a field in the other's colours.
+UFW_FIELD_PAGE_A      equ $0005F000
+UFW_FIELD_PAGE_B      equ $00067000          ; up to $6ECFF; UFW_DMA_RING is at $6F000
+; One entry a field: its palette, then its page's address. An entry's offset
+; is its pair (bit 7) plus its field (bit 6). They and the state are in the
+; tail of SCREEN_A's allocation, below UFW_RESET_STUB.
+UFW_FIELD_ENTRIES     equ (UFW_SCREEN_A + 32000)   ; $77D00, 256 bytes
+FIELD_PAIR            equ 128
+FIELD_SIZE            equ 64
+FIELD_ENTRY_PAGE      equ PALETTE_SIZE             ; longword
+UFW_FIELD_ON          equ (UFW_FIELD_ENTRIES + 2 * FIELD_PAIR) ; word: a pair is on screen
+UFW_FIELD_NEXT        equ (UFW_FIELD_ON + 2)       ; word: the entry of the field that starts next
+UFW_FIELD_READY       equ (UFW_FIELD_NEXT + 2)     ; word: the hidden pair is whole
+UFW_FIELD_TAKEN       equ (UFW_FIELD_READY + 2)    ; word: the last field copied, or FIELD_LEFT, or 0
+FIELD_LEFT            equ 3                        ; the first ordinary frame after a pair
+
 ; --- YM2149 sound chip (channels A and B as a fake DAC) --------------
 ;
 ; PSG access: write a register number to $FFFF8800 (latch), then
@@ -599,6 +621,7 @@ userfw:
 
     ; Save TOS's VBL vector and install ours. We're in supervisor mode
     ; (entered via CA_INIT) so writing $70.w is legal.
+    clr.w   UFW_FIELD_ON                     ; userfw_vbl reads it
     move.l  VBL_VECTOR.w, UFW_VBL_VEC_SAVE   ; TOS VBL vector saved in RAM
     lea     userfw_vbl(pc), a0
     move.l  a0, VBL_VECTOR.w
@@ -864,6 +887,16 @@ userfw:
     ; UFW_SCREEN_A and UFW_SCREEN_B via XOR with UFW_SCREEN_XOR.
     move.l  #UFW_SCREEN_A, UFW_SCREEN_PAGE
 
+    ; No fields on screen yet, and where their pages are.
+    clr.w   UFW_FIELD_NEXT
+    clr.w   UFW_FIELD_READY
+    clr.w   UFW_FIELD_TAKEN
+    lea     UFW_FIELD_ENTRIES + FIELD_ENTRY_PAGE, a1
+    move.l  #UFW_SCREEN_A, (a1)
+    move.l  #UFW_SCREEN_B, FIELD_SIZE(a1)
+    move.l  #UFW_FIELD_PAGE_A, FIELD_PAIR(a1)
+    move.l  #UFW_FIELD_PAGE_B, FIELD_PAIR+FIELD_SIZE(a1)
+
     ; The frame now in the cart framebuffer counts as seen: the first blit
     ; waits for the RP's next publish (see FB_FRAME_COUNTER_ADDR).
     move.w  FB_FRAME_COUNTER_ADDR, UFW_LAST_FRAME
@@ -956,10 +989,14 @@ userfw:
     ; ~20 us. Apps that don't want RP-driven palette can leave the
     ; cart slot zero (= all-black screen, since the m68k still
     ; publishes it every frame) -- swap the load EA below for
-    ; their own palette source if needed.
+    ; their own palette source if needed. While fields alternate the
+    ; palettes are theirs, and userfw_vbl writes them.
+    tst.w   UFW_FIELD_ON
+    bne.s   .palette_done
     lea     PALETTE_ADDR, a5
     movem.l (a5), d0-d7
     movem.l d0-d7, PALETTE_BASE.w
+.palette_done:
 
     ; Blit only a frame the RP has finished publishing, and only once
     ; (see FB_FRAME_COUNTER_ADDR), and no sooner than the profile's VBLs a
@@ -973,6 +1010,11 @@ userfw:
     move.w  FB_FRAME_COUNTER_ADDR, d0
     cmp.w   UFW_LAST_FRAME, d0
     beq     .input_check
+    movea.l UFW_SCREEN_PAGE, a5           ; where the copy goes
+    move.w  FIELD_ADDR, d3                ; a field, or the first frame after one?
+    or.w    UFW_FIELD_ON, d3
+    bne     .field_frame                  ; its page in A5, then back here
+.take_frame:
     move.w  d0, UFW_LAST_FRAME
     move.w  UFW_VBL_COUNT, UFW_FRAME_VBL
     STUDY_POINT STUDY_POINT_COPY
@@ -985,7 +1027,6 @@ userfw:
     ; from the page's last chunk back to its first (BLT_DST_Y_INC), then
     ; the tail in natural order. Either way A5 ends at the page start, as
     ; .after_copy expects.
-    movea.l UFW_SCREEN_PAGE, a5
     tst.w   UFW_HAS_BLITTER
     beq     .copy_cpu
     move.w  BLIT_MODE_ADDR, d1
@@ -1076,6 +1117,8 @@ userfw:
 
 .after_copy:
     STUDY_POINT STUDY_POINT_COPIED
+    tst.w   UFW_FIELD_TAKEN
+    bne     .field_copied
 
     ; Flip the video base to the just-written page. A5 still holds
     ; UFW_SCREEN_PAGE (preserved by FBDRV_INLINE). Only the MID byte
@@ -1099,6 +1142,7 @@ userfw:
     ; VBL (the FB is free here -- blit done, page flipped). The RP's
     ; commemul ring captures the read; fb_publish() on the RP blocks
     ; until it sees this before running the next chunky-to-planar.
+.frame_ack:
     tst.b   VBLSYNC_ADDR
 
 .input_check:
@@ -1222,6 +1266,102 @@ userfw:
     lea     12(sp), sp
     rts
 
+    ; --- Dual field (see UFW_FIELD_PAGE_A) ------------------------
+    ;
+    ; A new frame (its counter in D0) that is a field, or an ordinary one
+    ; while a pair is on screen: A5 = the page to copy it to, always in the
+    ; hidden pair. That pair is free once userfw_vbl has changed to the other
+    ; one: field B of the old pair may still be on screen for that VBL, and
+    ; field A is copied first.
+.field_frame:
+    moveq   #0, d1                        ; field A's entry in the pair
+    move.w  FIELD_ADDR, d3
+    beq.s   .field_leave
+    cmp.w   #FIELD_B, d3
+    beq.s   .field_b
+    tst.w   UFW_FIELD_READY               ; the last pair still waits for its turn:
+    bne     .input_check                  ; look again at the next VBL
+    bra.s   .field_entry
+.field_b:
+    cmp.w   #FIELD_A, UFW_FIELD_TAKEN
+    bne.s   .field_drop
+    moveq   #FIELD_SIZE, d1
+.field_entry:
+    move.w  UFW_FIELD_NEXT, d2            ; read once no change of pair can come
+    not.w   d2
+    and.w   #FIELD_PAIR, d2               ; the hidden pair
+    add.w   d1, d2
+    move.w  d3, UFW_FIELD_TAKEN
+    lea     UFW_FIELD_ENTRIES, a1
+    adda.w  d2, a1
+    lea     FIELD_PALETTE_ADDR, a2
+    rept    PALETTE_SIZE / 4
+    move.l  (a2)+, (a1)+
+    endr
+    movea.l (a1), a5                      ; FIELD_ENTRY_PAGE
+    bra     .take_frame
+.field_drop:                              ; a field B whose A this ST never saw
+    move.w  d0, UFW_LAST_FRAME
+    bra     .frame_ack
+.field_leave:
+    ; An ordinary frame: the pair on screen goes on until it is copied. A
+    ; pair that waited is dropped; userfw_vbl may have taken it just before.
+    clr.w   UFW_FIELD_READY
+    move.w  UFW_FIELD_NEXT, d2
+    not.w   d2
+    and.w   #FIELD_PAIR, d2
+    move.w  #FIELD_LEFT, UFW_FIELD_TAKEN
+    lea     UFW_FIELD_ENTRIES + FIELD_ENTRY_PAGE, a1
+    movea.l (a1, d2.w), a5
+    bra     .take_frame
+
+    ; The copy is over, A5 = its page.
+.field_copied:
+    move.w  UFW_FIELD_TAKEN, d3
+    cmp.w   #FIELD_A, d3
+    beq     .frame_ack                    ; half a pair
+    cmp.w   #FIELD_B, d3
+    bne.s   .field_left
+    tst.w   UFW_FIELD_ON
+    beq.s   .field_start
+    move.w  #1, UFW_FIELD_READY
+    bra     .frame_ack
+.field_start:                             ; the first pair: its field A is next
+    move.w  UFW_FIELD_NEXT, d0
+    not.w   d0
+    and.w   #FIELD_PAIR, d0
+    lea     UFW_FIELD_ENTRIES + FIELD_ENTRY_PAGE, a1
+    move.w  #$2700, sr
+    move.b  1(a1, d0.w), VIDEO_BASE_ADDR_HIGH.w
+    move.b  2(a1, d0.w), VIDEO_BASE_ADDR_MID.w
+    move.w  d0, UFW_FIELD_NEXT
+    move.w  #1, UFW_FIELD_ON
+    move.w  #$2300, sr
+    bra     .frame_ack
+.field_left:
+    ; An ordinary frame again: it shows from the next VBL, in PALETTE_ADDR's
+    ; colours. In one of the fields' own pages it is the only one there: the
+    ; next frame, in SCREEN_A, comes here too, for the base's high byte.
+    move.l  a5, d0
+    lsr.l   #8, d0
+    move.w  #$2700, sr
+    clr.w   UFW_FIELD_ON
+    move.b  d0, VIDEO_BASE_ADDR_MID.w
+    lsr.w   #8, d0
+    move.b  d0, VIDEO_BASE_ADDR_HIGH.w
+    move.w  #$2300, sr
+    move.l  #UFW_SCREEN_A, d1
+    move.w  #FIELD_PAIR, d2               ; the pair on screen
+    cmpa.l  d1, a5
+    blo.s   .field_page
+    move.l  #UFW_SCREEN_B, d1
+    clr.w   d2
+    clr.w   UFW_FIELD_TAKEN
+.field_page:
+    move.l  d1, UFW_SCREEN_PAGE
+    move.w  d2, UFW_FIELD_NEXT
+    bra     .frame_ack
+
     ; --- CMD_RESET: cold-reset the ST, from RAM -------------------
     ;
     ; The RP reboots into Booster about 100 ms after it asks for this,
@@ -1245,7 +1385,8 @@ userfw:
     jmp     UFW_RESET_STUB
 
 ; -------------------------------------------------------------------
-; userfw_vbl -- VBL interrupt handler. Three jobs:
+; userfw_vbl -- VBL interrupt handler. Three jobs, and the fields' palette
+; and address while a pair is on screen (UFW_FIELD_PAGE_A):
 ;   1. Tell the RP how many IKBD bytes have been read so far, low byte
 ;      (IKBD_COUNT_WINDOW): the RP checks it got every one, and uses the
 ;      report as a clock among the IKBD bytes.
@@ -1265,6 +1406,33 @@ userfw:
 ; firing. The ACIA IRQ ($118) is userfw's own (userfw_acia_irq), so
 ; GEMDOS's keyboard buffer is no longer filled; the keys go to the RP.
 userfw_vbl:
+    ; The fields first, in the vertical blank and with Timer-B still allowed:
+    ; A0 is not touched here. About 50 us.
+    tst.w   UFW_FIELD_ON
+    beq.s   .fields_done
+    movem.l d0/a1-a2, -(sp)
+    move.w  UFW_FIELD_NEXT, d0
+    lea     UFW_FIELD_ENTRIES, a1
+    adda.w  d0, a1
+    lea     PALETTE_BASE.w, a2
+    rept    PALETTE_SIZE / 4
+    move.l  (a1)+, (a2)+                  ; the field that starts now
+    endr
+    eor.w   #FIELD_SIZE, d0
+    btst    #6, d0                        ; FIELD_SIZE: field B follows its A
+    bne.s   .field_next
+    tst.w   UFW_FIELD_READY
+    beq.s   .field_next
+    clr.w   UFW_FIELD_READY
+    eor.w   #FIELD_PAIR, d0
+.field_next:
+    move.w  d0, UFW_FIELD_NEXT
+    lea     UFW_FIELD_ENTRIES + FIELD_ENTRY_PAGE, a1
+    move.b  1(a1, d0.w), VIDEO_BASE_ADDR_HIGH.w
+    move.b  2(a1, d0.w), VIDEO_BASE_ADDR_MID.w
+    movem.l (sp)+, d0/a1-a2
+.fields_done:
+
     ; Move Timer-B to the next audio slice and tell the RP which one: a ROM3
     ; read at AUDIO_SLICE_WINDOW + the slice. The RP writes only the slices
     ; after it. Timer-B (IPL 6) can interrupt this handler (IPL 4), and it

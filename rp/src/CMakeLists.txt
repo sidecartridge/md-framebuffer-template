@@ -142,6 +142,7 @@ target_sources(${PROJECT_NAME} PRIVATE
         demo_cojorotozoom.c
         demo_input.c
         demo_games.c
+        demo_dualfield.c
         game_kit.c
         game_arena.c
         game_zap.c

@@ -90,6 +90,32 @@ void fb_render_frame(void);
  *         once per frame after drawing. */
 void fb_publish(void);
 
+/* The two pictures of a pair (fb_publish_field()). */
+enum FB_FIELD { FB_FIELD_A, FB_FIELD_B };
+
+/** @brief Publish the chunked buffer as one field of a dual field picture.
+ *
+ *         The idea of AGT, the Atari Game Tools, by Douglas Little and its
+ *         contributors: the ST shows two 16-colour pictures on alternate
+ *         VBLs, each in its own palette, and the eye mixes them.
+ *         docs/dual-field.md says how to choose the colours.
+ *
+ *         Draw and publish field A, then draw and publish field B, every
+ *         time: a new pair shows once both are on the ST, at most 25 pairs a
+ *         second (12.5 in the 25 fps profile). Until then the last pair goes
+ *         on alternating, however late the next one is. fb_publish() goes
+ *         back to ordinary frames.
+ *
+ *         It flickers, 25 times a second: keep the two colours of a pixel
+ *         close in brightness, keep entry 0 (the border) the same in both
+ *         palettes, and warn people first, since flicker can trigger
+ *         seizures in photosensitive people.
+ *
+ *         The palette is copied with the frame: palette_set() has no effect
+ *         while fields are on screen. The ST uses 64 KB more of its RAM,
+ *         $5F000-$6ECFF. Tried on an ST and an STE only. */
+void fb_publish_field(enum FB_FIELD field, const uint16_t palette[16]);
+
 /** @brief Drain the ROM3 commemul ring once, routing each captured
  *         sample to BOTH the IKBD demux and the VBL frame-sync
  *         detector. Call from the main loop in place of a bare

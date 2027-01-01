@@ -43,7 +43,7 @@ tools/dev/emu_tests.py run                        # every test, on four machines
 tools/dev/emu_tests.py run --machine st-512k --test leave
 ```
 
-`emu_tests.py` holds this app's tests: the picture on the screen, the way out to GEM, and a stale
+`emu_tests.py` holds this app's tests: the picture on the screen, the dual field, the way out to GEM, typing while the app starts, and a stale
 cookie jar on an old TOS. They run the Hatari that `build_hatari_fork.sh` built; `EMUMD_HATARI` names
 another one. Replace them with your app's; `emu.py` is shared with
 md-microfirmware-template, so keep it as it is.
