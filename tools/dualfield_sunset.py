@@ -45,28 +45,38 @@ def true_colours():
     return shades.round().clip(0, 255).astype(np.uint8)
 
 
+def rounded(values):
+    return np.rint(values).astype(int)
+
+
+# What both the demo and scene() draw with: a sine, the width of the sun's
+# reflection, a phase for each sea row (the waves get closer with distance), the
+# shade of each sky row, and the glow by the squared distance to the sun / 16.
+SINE = rounded(127 * np.sin(np.arange(256) * 2 * np.pi / 256))
+BELL = rounded(255 * np.exp(-(np.arange(64) / 24.) ** 2))
+WAVES = rounded(np.sqrt(np.arange(H - HORIZON)) * 204) & 255
+HEIGHT = rounded((np.arange(HORIZON) / HORIZON) ** 1.15 * 199)
+GLOW = rounded(230 * np.exp(-np.maximum(np.sqrt(np.arange(2048) * 16.) - SUN_R, 0) / 24))
+
+
 def scene(sun_y, t):
     """The shade of every pixel, as draw_scene() in demo_dualfield.c has it."""
-    sin = np.rint(127 * np.sin(np.arange(256) * 2 * np.pi / 256)).astype(int)
-    bell = np.rint(255 * np.exp(-(np.arange(64) / 24.) ** 2)).astype(int)
     y, x = np.mgrid[0:H, 0:W]
     dusk = max(sun_y - 88, 0) * 2
     near = (x - SUN_X) ** 2 + (y - sun_y) ** 2
-    d = np.sqrt((near >> 4) * 16.)
-    glow = np.rint(230 * np.exp(-np.maximum(d - SUN_R, 0) / 24)).astype(int)
-    glow[near >= 32768] = 0
-    v = np.maximum(np.rint((y / HORIZON) ** 1.15 * 199).astype(int) - dusk, 0)
+    glow = np.where(near >> 4 < len(GLOW), GLOW[np.minimum(near >> 4, len(GLOW) - 1)], 0)
+    v = np.maximum(HEIGHT[np.minimum(y, HORIZON - 1)] - dusk, 0)
     sky = np.minimum(v + ((242 - v) * glow >> 8), SKY - 1)
     sky[near <= SUN_R * (SUN_R + 1)] = SKY + SEA * SHINE
 
     depth = np.maximum(y - HORIZON, 0)
-    bend = sin[(x * 2 + y * 12 + t) & 255]
-    wave = sin[(np.rint(np.sqrt(depth) * 204).astype(int) - t * 2 + (bend >> 1)) & 255]
+    bend = SINE[(x * 2 + y * 12 + t) & 255]
+    wave = SINE[(WAVES[depth] - t * 2 + (bend >> 1)) & 255]
     sea = np.clip((60 * 256 - depth * 120 - dusk * 84 + wave * 16) >> 8, 0, SEA - 1)
-    centre = SUN_X + (sin[(y * 28 + t * 3) & 255] >> 4)
+    centre = SUN_X + (SINE[(y * 28 + t * 3) & 255] >> 4)
     at = np.abs(x - centre) * ((24 << 8) // (9 + depth // 2)) >> 8
-    stripe = 158 + (sin[(y * 77 + bend + t * 4) & 255] * 3 >> 2)
-    shine = np.where(at < 64, bell[np.minimum(at, 63)] * stripe >> 8, 0) * max(256 - dusk * 2, 0)
+    stripe = 158 + (SINE[(y * 77 + bend + t * 4) & 255] * 3 >> 2)
+    shine = np.where(at < 64, BELL[np.minimum(at, 63)] * stripe >> 8, 0) * max(256 - dusk * 2, 0)
     shine = np.minimum(shine >> 12, SHINE - 1)
     return np.where(y < HORIZON, sky, SKY + sea * SHINE + shine)
 
@@ -89,6 +99,15 @@ def header(folder, out):
         f.write("#define SUNSET_BRIGHTEST %d\n\n" % max(
             range(16), key=lambda i: brightness(colours.ste[i])))
         f.write(palette("sunset", colours))
+        f.write("\n/* The scene: a sine, the width of the sun's reflection, a phase for each sea row,\n"
+                " * each sky row's shade, the glow by the squared distance to the sun / 16. */\n")
+        for kind, name, values in (("int8_t", "sine", SINE), ("uint8_t", "bell", BELL),
+                                   ("uint8_t", "waves", WAVES), ("uint8_t", "height", HEIGHT),
+                                   ("uint8_t", "glow", GLOW)):
+            f.write("static const %s sunset_%s[%d] = {\n" % (kind, name, len(values)))
+            for i in range(0, len(values), 16):
+                f.write("    %s,\n" % ", ".join(str(v) for v in values[i:i + 16]))
+            f.write("};\n")
         f.write("\n/* Each shade's two colours, the darker one in the high nibble: the sky, the sea\n"
                 " * (by the sun's reflection), the sun. */\n"
                 "static const uint8_t sunset_pairs[2][2][SUNSET_ALL] = {\n")

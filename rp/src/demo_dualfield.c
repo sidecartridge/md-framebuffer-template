@@ -16,7 +16,6 @@
  * back, to compare. ESC leaves.
  */
 
-#include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
@@ -47,7 +46,6 @@ extern const struct FB_FONT font8x8;
 #define SUN_X 200
 #define SUN_R 20
 #define SUN_SHADE (SUNSET_ALL - 1)
-#define GLOW_REACH 32768 /* the glow's radius in pixels, squared */
 
 /* The sun goes down and comes up again in this many ticks of 20 ms. */
 #define DAY_TICKS 1500u
@@ -62,35 +60,12 @@ static uint32_t s_start_us;
 static uint32_t s_hint_from; /* tick of the last change of view */
 static uint32_t s_draw_us, s_convert_us; /* the readout, the same in both fields */
 
-static int8_t s_sin[256];                         /* -127..127 */
-static uint8_t s_bell[64];                        /* 255..0 */
-static uint8_t s_root[FB_CHUNKED_H - HORIZON];    /* a phase for each sea row */
-static uint8_t s_height[HORIZON];                 /* each sky row's shade */
-static uint8_t s_glow[GLOW_REACH / 16];           /* by distance squared / 16 */
 static const uint8_t *s_pairs; /* sunset_pairs for this ST and this view */
 static uint16_t s_palette[2][PALETTE_ENTRIES];    /* fields A and B */
 
 static uint32_t ticks(void) { return (time_us_32() - s_start_us) / 20000u; }
 
-static void build_tables(void) {
-  for (int i = 0; i < 256; i++) {
-    s_sin[i] = (int8_t)lrintf(127.0f * sinf((float)i * 6.2831853f / 256.0f));
-  }
-  for (int i = 0; i < 64; i++) {
-    const float d = (float)i / 24.0f;
-    s_bell[i] = (uint8_t)lrintf(255.0f * expf(-d * d));
-  }
-  for (int i = 0; i < FB_CHUNKED_H - HORIZON; i++) {
-    s_root[i] = (uint8_t)lrintf(sqrtf((float)i) * 204.0f); /* closer waves */
-  }
-  for (int i = 0; i < HORIZON; i++) {
-    s_height[i] =
-        (uint8_t)lrintf(powf((float)i / (float)HORIZON, 1.15f) * 199.0f);
-  }
-  for (int i = 0; i < GLOW_REACH / 16; i++) {
-    const float d = sqrtf((float)i * 16.0f) - (float)SUN_R;
-    s_glow[i] = (uint8_t)lrintf(230.0f * expf(d > 0.0f ? d / -24.0f : 0.0f));
-  }
+static void build_palettes(void) {
   memcpy(s_palette[0], sunset_palette, sizeof(s_palette[0]));
   memcpy(s_palette[1], sunset_palette, sizeof(s_palette[1]));
 #ifdef EMUMD
@@ -109,15 +84,15 @@ static inline int clamp(int v, int top) { return v < 0 ? 0 : (v > top ? top : v)
 /* A sky row: brighter towards the horizon and around the sun. */
 static void __not_in_flash_func(sky_row)(int y, int sun_y, int dusk, int turn) {
   uint8_t *dst = fb_chunked_buffer + y * FB_CHUNKED_W;
-  const int sky = clamp(s_height[y] - dusk, SUNSET_SKY - 1);
+  const int sky = clamp(sunset_height[y] - dusk, SUNSET_SKY - 1);
   const int dy2 = (y - sun_y) * (y - sun_y);
   for (int x = 0; x < FB_CHUNKED_W; x++) {
     const int near = (x - SUN_X) * (x - SUN_X) + dy2;
     int shade = sky;
     if (near <= SUN_R * (SUN_R + 1)) {
       shade = SUN_SHADE;
-    } else if (near < GLOW_REACH) {
-      shade += ((242 - sky) * s_glow[near >> 4]) >> 8;
+    } else if (near < (int)sizeof(sunset_glow) * 16) {
+      shade += ((242 - sky) * sunset_glow[near >> 4]) >> 8;
     }
     dst[x] = DARK_OR_BRIGHT(s_pairs[shade], (x + turn) & 1);
   }
@@ -130,20 +105,20 @@ static void __not_in_flash_func(sea_row)(int y, uint32_t t, int dusk, int turn) 
   const int base = 60 * 256 - depth * 120 - dusk * 84; /* 8.8 shades */
   const int shining = clamp(256 - dusk * 2, 256);
   const uint32_t ripple = (uint32_t)y * 12u + t;
-  const uint32_t wave = s_root[depth] - t * 2u;
+  const uint32_t wave = sunset_waves[depth] - t * 2u;
   const uint32_t stripe = (uint32_t)y * 77u + t * 4u;
-  const int centre = SUN_X + (s_sin[((uint32_t)y * 28u + t * 3u) & 255u] >> 4);
+  const int centre = SUN_X + (sunset_sine[((uint32_t)y * 28u + t * 3u) & 255u] >> 4);
   const int narrow = (24 << 8) / (9 + depth / 2);
   for (int x = 0; x < FB_CHUNKED_W; x++) {
-    const int bend = s_sin[((uint32_t)x * 2u + ripple) & 255u];
-    const int w = s_sin[(wave + (uint32_t)(bend >> 1)) & 255u];
+    const int bend = sunset_sine[((uint32_t)x * 2u + ripple) & 255u];
+    const int w = sunset_sine[(wave + (uint32_t)(bend >> 1)) & 255u];
     const int sea = clamp((base + w * 16) >> 8, SUNSET_SEA - 1);
     const int off = x < centre ? centre - x : x - centre;
     const int at = (off * narrow) >> 8;
     int shine = 0;
     if (at < 64) {
-      const int lit = 158 + ((s_sin[(stripe + (uint32_t)bend) & 255u] * 3) >> 2);
-      shine = clamp((((s_bell[at] * lit) >> 8) * shining) >> 12, SUNSET_SHINE - 1);
+      const int lit = 158 + ((sunset_sine[(stripe + (uint32_t)bend) & 255u] * 3) >> 2);
+      shine = clamp((((sunset_bell[at] * lit) >> 8) * shining) >> 12, SUNSET_SHINE - 1);
     }
     dst[x] = DARK_OR_BRIGHT(
         s_pairs[SUNSET_SKY + sea * SUNSET_SHINE + shine], (x + turn) & 1);
@@ -232,7 +207,7 @@ static void set_view(view_t view) {
 }
 
 static void dualfield_init(void) {
-  build_tables();
+  build_palettes();
   s_start_us = time_us_32();
   s_draw_us = 0;
   s_view = VIEW_WARNING;
