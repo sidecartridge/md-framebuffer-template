@@ -54,6 +54,16 @@
 ; $78000.
 VIDEO_BASE_ADDR_HIGH  equ $FFFF8201
 VIDEO_BASE_ADDR_MID   equ $FFFF8203
+; The screen's frequency: bit 1 set is 50 Hz, clear 60 Hz. userfw counts on
+; 50 frames a second: an audio slice holds a 50 Hz frame's samples (at 60 Hz
+; the YM plays 93 of its 112 and the rest is lost), and the full-screen copy
+; takes more than a 60 Hz frame. So an ST or an STE (their Mega models too)
+; runs at 50 Hz while userfw does, also under a TOS that starts at 60 Hz, and
+; gets TOS's frequency back on the way out. VIDEO_FORCE_50HZ = 0 leaves the
+; frequency as TOS set it.
+VIDEO_SYNC            equ $FFFF820A
+VIDEO_SYNC_50HZ_BIT   equ 1
+VIDEO_FORCE_50HZ      equ 1
 
 ; Palette index 0 doubles as the border colour. We poke it at three
 ; points in the VBL loop so the ST border visualises blit timing
@@ -129,6 +139,8 @@ UFW_VBL_COUNT         equ $00077F90          ; word
 UFW_FRAME_VBL         equ $00077F92          ; word
 ; The stopwatch's wraps (TIME_STUDY).
 UFW_SW_WRAPS          equ $00077F94          ; word
+; TOS's palette, saved at boot and put back on the way out to GEM.
+UFW_TOS_PALETTE       equ $00077F96          ; PALETTE_SIZE bytes, up to $77FB5
 UFW_VBL_VEC_SAVE      equ $00077FE0          ; longword: TOS VBL vector ($70)
 UFW_PHYSBASE_SAVE     equ $00077FE8          ; longword: XBIOS Physbase result
 UFW_SCREEN_PAGE       equ $00077FEC          ; longword: current draw page address
@@ -500,7 +512,8 @@ TOS_ROM_256K          equ $E00000     ; TOS header, 256 KB TOS and later
 ;   offset 26: MFP IMRA save (byte)
 ;   offset 27: MFP IMRB save (byte)
 ;   offset 28: MFP VR save (byte) -- S-bit + vector base, switched to auto-EOI under userfw
-;   offset 29-31: reserved / padding (longword align)
+;   offset 29: the screen's frequency as TOS had it (VIDEO_SYNC, byte)
+;   offset 30-31: reserved / padding (longword align)
 UFW_SAVE_SIZE         equ 32
 
     section text
@@ -572,6 +585,14 @@ userfw:
     lea     ST_FEATURES_WINDOW, a0
     tst.b   (a0, d1.w)
 
+    ; TOS's palette, for the way out to GEM: .vbl_loop writes the RP's.
+    lea     PALETTE_BASE.w, a1
+    lea     UFW_TOS_PALETTE, a2
+    moveq   #(PALETTE_SIZE / 4) - 1, d0
+.save_tos_palette:
+    move.l  (a1)+, (a2)+
+    dbf     d0, .save_tos_palette
+
     ; Save TOS's VBL vector and install ours. We're in supervisor mode
     ; (entered via CA_INIT) so writing $70.w is legal.
     move.l  VBL_VECTOR.w, UFW_VBL_VEC_SAVE   ; TOS VBL vector saved in RAM
@@ -611,6 +632,18 @@ userfw:
     move.b  MFP_IMRA.w, 26(a5)
     move.b  MFP_IMRB.w, 27(a5)
     move.b  MFP_VR.w, 28(a5)             ; TOS uses S=1 (software EOI); we override below
+
+    ; 50 Hz from here to the way out (see VIDEO_SYNC). A TT's and a Falcon's
+    ; screens are left alone.
+    ifne    VIDEO_FORCE_50HZ
+    move.b  VIDEO_SYNC.w, 29(a5)
+    move.w  UFW_MACHINE, d0
+    lsr.w   #4, d0
+    cmpi.w  #MACHINE_FAMILY_STE, d0
+    bhi.s   .sync_kept
+    bset    #VIDEO_SYNC_50HZ_BIT, VIDEO_SYNC.w
+.sync_kept:
+    endc
 
     ; Install dummies at HBL / Timer-A / Timer-B / Timer-C / Timer-D
     ; / ACIA. userfw_dummy_irq is a single rte; PC-relative for the
@@ -1157,6 +1190,18 @@ userfw:
 
     ; Restore TOS's VBL vector ($70 save from UFW_VBL_VEC_SAVE).
     move.l  UFW_VBL_VEC_SAVE, VBL_VECTOR.w
+
+    ; And TOS's frequency (an ST or an STE: see VIDEO_SYNC) and palette.
+    ifne    VIDEO_FORCE_50HZ
+    move.w  UFW_MACHINE, d0
+    lsr.w   #4, d0
+    cmpi.w  #MACHINE_FAMILY_STE, d0
+    bhi.s   .sync_left
+    move.b  29(a5), VIDEO_SYNC.w
+.sync_left:
+    endc
+    movem.l UFW_TOS_PALETTE, d0-d7
+    movem.l d0-d7, PALETTE_BASE.w
 
     ; Give TOS its mouse and joysticks back (see IKBD_CMD_RESET_HDR).
     IKBD_SEND IKBD_CMD_JOY_EVENTS
