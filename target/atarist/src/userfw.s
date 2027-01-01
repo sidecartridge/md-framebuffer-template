@@ -494,13 +494,10 @@ RESET_VECTOR_HI       equ $4          ; high word of the reset PC: $00FC on a 19
 TOS_ROM_192K          equ $FC0000     ; TOS header (version word at +2), 192 KB TOS
 TOS_ROM_256K          equ $E00000     ; TOS header, 256 KB TOS and later
 
-; Save area for vectors + MFP regs we'll restore on ESC exit. Lives
-; in the top 32 bytes of the 4 KB copied-code area below ST screen
-; memory (pre_auto in main.s relocates start_rom_code..end_rom_code
-; into that area; the bootstrap occupies the bottom ~1 KB, leaving
-; the top free). A5 holds the pointer (physbase - UFW_SAVE_SIZE)
-; throughout the userfw run; the exit path recomputes from D6
-; (physbase save) in case anything clobbered A5.
+; Save area for vectors + MFP regs we'll restore on ESC exit, in userfw's
+; state area. It used to be the 32 bytes below TOS's screen: on a 512 KB ST
+; that screen is at $78000 and the two overlapped. A5 points to it at boot
+; and again on the way out.
 ;   offset  0: $68  HBL vector save (long)
 ;   offset  4: $110 Timer-D vector save (long)
 ;   offset  8: $114 Timer-C vector save (long)
@@ -514,7 +511,7 @@ TOS_ROM_256K          equ $E00000     ; TOS header, 256 KB TOS and later
 ;   offset 28: MFP VR save (byte) -- S-bit + vector base, switched to auto-EOI under userfw
 ;   offset 29: the screen's frequency as TOS had it (VIDEO_SYNC, byte)
 ;   offset 30-31: reserved / padding (longword align)
-UFW_SAVE_SIZE         equ 32
+UFW_SAVE              equ $00077FB8          ; 32 bytes, up to $77FD7
 
     section text
 
@@ -601,12 +598,10 @@ userfw:
 
     ; --- IKBD ownership setup ------------------------------------
     ;
-    ; A5 = save area pointer (physbase - 32). Used at boot to save
-    ; the 6 IRQ vectors + MFP IER/IMR; ESC exit recomputes A5 from
-    ; UFW_PHYSBASE_SAVE before reading the save area, so A5 doesn't
-    ; need to survive the per-VBL FBDRV_INLINE expansion.
-    movea.l UFW_PHYSBASE_SAVE, a5
-    lea     -UFW_SAVE_SIZE(a5), a5
+    ; A5 = the save area (UFW_SAVE), for the 6 IRQ vectors and the MFP's
+    ; registers; the ESC exit loads it again, so A5 doesn't need to
+    ; survive the per-VBL FBDRV_INLINE expansion.
+    lea     UFW_SAVE, a5
 
     ; The command sentinel at CMD_MAGIC_SENTINEL_ADDR is RP-owned (m68k
     ; can't write to the cart shared region) and is zeroed by the
@@ -1164,10 +1159,8 @@ userfw:
     clr.b   DMA_SND_CTRL.w
 .exit_sound:
 
-    ; Recompute the save-area pointer from UFW_PHYSBASE_SAVE in
-    ; case anything clobbered A5 during the run.
-    movea.l UFW_PHYSBASE_SAVE, a5
-    lea     -UFW_SAVE_SIZE(a5), a5
+    ; The save area again: the run used A5 for the copy.
+    lea     UFW_SAVE, a5
 
     ; Stop both timers so no IRQ can fire mid-restore.
     clr.b   MFP_TBCR.w
