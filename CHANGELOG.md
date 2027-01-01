@@ -15,6 +15,8 @@
   variables there, so the way out put back garbage and the desktop never came.
   What it saves of TOS's now has a place of its own, `UFW_TOS_PALETTE` and `UFW_SAVE` in
   `userfw.s` (`$77F96`-`$77FD7`): an app that keeps data of its own there must move one of them.
+- A key pressed or the mouse moved while the app started could leave the keyboard, the mouse and the
+  joysticks dead until the next reset. They come back within a frame or two now.
 - Leaving to GEM gives TOS its colours back, and the app no longer leaves the keyboard set to
   report the shift keys with every key (`_conterm`).
 

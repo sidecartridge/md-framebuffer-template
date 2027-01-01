@@ -363,6 +363,7 @@ MFP_IERB              equ $FFFFFA09          ; interrupt enable B
 MFP_IPRA              equ $FFFFFA0B          ; interrupt pending A (Timer-B = bit 0)
 MFP_ISRA              equ $FFFFFA0F          ; in-service A (Timer-A ack = bit 5)
 MFP_IMRA              equ $FFFFFA13          ; interrupt mask A
+MFP_IPRB              equ $FFFFFA0D          ; interrupt pending B
 MFP_IMRB              equ $FFFFFA15          ; interrupt mask B
 MFP_VR                equ $FFFFFA17          ; vector register (high nibble = vector base, bit 3 = S: 1=software EOI, 0=auto-EOI)
 MFP_TACR              equ $FFFFFA19          ; Timer-A control register (cleared at boot for safety)
@@ -1275,6 +1276,19 @@ userfw_vbl:
     ; so every byte it counted was forwarded before the report.
     move.w  #$2700, sr
     addq.w  #1, UFW_VBL_COUNT
+
+    ; A byte in the keyboard ACIA with no interrupt pending: the MFP never saw
+    ; an edge, because the line was low already (a byte that came while the
+    ; IKBD settled at the start, before the interrupt was on; or an overrun).
+    ; It would stay low, and no later byte would interrupt either: read it, and
+    ; report it as lost. Read again next VBL if the ACIA still holds the line.
+    btst    #0, ACIA_KBD_STATUS.w
+    beq.s   .ikbd_served
+    btst    #MFP_GPIP4_BIT, MFP_IPRB.w
+    bne.s   .ikbd_served
+    tst.b   ACIA_KBD_DATA.w
+    tst.b   IKBD_OVERRUN_ADDR
+.ikbd_served:
     ifne    TIME_STUDY
     movem.l d0-d2/a1, -(sp)
     moveq   #STUDY_POINT_VBL, d2
