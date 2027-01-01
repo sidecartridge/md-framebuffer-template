@@ -21,6 +21,15 @@
 // (another app, a jump from Booster, a crash reboot) survives past the end of
 // the image. The DMA path reads through the XIP stream, which can only start
 // at a 4-byte aligned address; any other source is copied word by word.
+#if defined(EMUMD)
+// The firmware built for a host computer (EmuMD) has no XIP stream: the image
+// is copied with memcpy, after the same clear.
+#define COPY_FIRMWARE_TO_RAM(emulROM, emulROM_length)     \
+  do {                                                    \
+    ERASE_FIRMWARE_IN_RAM();                              \
+    COPY_FIRMWARE_TO_RAM_MEMCPY(emulROM, emulROM_length); \
+  } while (0)
+#else
 #define COPY_FIRMWARE_TO_RAM(emulROM, emulROM_length)              \
   do {                                                             \
     ERASE_FIRMWARE_IN_RAM();                                       \
@@ -33,6 +42,7 @@
       COPY_FIRMWARE_TO_RAM_MEMCPY(emulROM, emulROM_length);        \
     }                                                              \
   } while (0)
+#endif
 
 #define ERASE_FIRMWARE_IN_RAM()                                \
   do {                                                         \
