@@ -279,6 +279,8 @@ def test_video(emulator, report, machine, boot):
     start = video_when(emulator, machine, emulator.long(0xFA0008) & 0xFFFFFF, "start")
     emulator.send("hatari-shortcut warmreset")
     before = start(boot)
+    if machine == "falcon-st-high":  # TOS changes them there by itself, with no app too
+        del before["the Falcon's colours"]
     if not app_runs(emulator, report, boot):
         return
     report.look.append(emulator.screenshot("running"))
