@@ -12,10 +12,10 @@
 /**
  * @brief
  *
- * Launches the ROM emulator application. Initializes terminal interfaces
- * and storage systems, and loads the ROM data from SD. Manages the main
- * loop which includes firmware bypass, user interaction and potential
- * system resets.
+ * Starts the app and does not return until it leaves. Copies the cartridge
+ * image to RAM and starts serving it to the ST, then brings up the
+ * framebuffer, the audio, the SD card and the demo menu, and runs the main
+ * loop: the ST's signals, the keys, the SELECT button and the picture.
  */
 void emul_start();
 
