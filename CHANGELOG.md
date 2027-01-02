@@ -1,6 +1,20 @@
 # Changelog
 
+<!-- Each new version starts with two lines for its users: what they gain or
+     notice, in plain words. Highlights, no names of files or functions. -->
+
 ## v1.2.0 (unreleased)
+
+Your app runs at 50 Hz on an ST or an STE from any country, and leaving it gives the desktop back as it was.
+Its files stay in a folder of its own on the SD card, and holding SELECT at power-on opens Booster.
+
+### Before you update an app
+
+- **Your app needs a folder name of its own on the SD card.** The build stops if the default
+  `FOLDER` in `rp/src/aconfig.c` is still `/test` or a template's. An installed app keeps the
+  folder it has stored, and a new name does not move the old one's files.
+- If you keep your own `aconfig.c`, copy `forceDevFolder()` and its call (see "Settings"). If you
+  keep your own `rp/src/CMakeLists.txt`, include `app_folder.cmake` as the template's does.
 
 ### On the Atari
 
@@ -28,6 +42,11 @@
   at, not only as many as there are defaults. Among an app's own settings, one it has no default
   for is still not kept, and a save drops it, as before.
 - A stored key is read within its bounds.
+- With the development UUID the app always uses its own default folder on the SD card. All the apps
+  in development share that UUID and its settings, so one could use the folder another had stored.
+  With the app's own UUID nothing changes.
+- The template's folder is `/md-framebuffer-template`, and not `/test`, which the apps made from it
+  copied and so shared. The demo menu plays `DEMO.YMS` from there; it read it from the card's root.
 - Leaving for Booster (`st_session_return_to_booster()`) no longer writes the global settings, which
   are Booster's: it saves the app's own mode and jumps, as md-microfirmware-template does. Only the
   factory reset, SELECT held for 10 seconds, still erases them. Not tried yet on a real machine.
@@ -43,6 +62,8 @@
 
 ### Release
 
+- A release of an app outside SidecarTridge's account no longer fails at the upload to its server:
+  that step is skipped there, and without the AWS keys or with the development UUID.
 - `desc/app.json` is valid JSON: a comma too many carried over into the descriptor every
   build makes from it.
 - `make tag` checks the settings version first. It runs the new `make check-release`, which
