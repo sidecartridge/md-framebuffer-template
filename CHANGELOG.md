@@ -6,7 +6,7 @@
 ## v1.2.0 (unreleased)
 
 Your app runs at 50 Hz on an ST or an STE from any country, and leaving it gives the desktop back as it was.
-Its files stay in a folder of its own on the SD card, and holding SELECT at power-on opens Booster.
+You can try it in an emulated Atari, without hardware, and its files stay in a folder of its own on the SD card.
 
 ### Before you update an app
 
