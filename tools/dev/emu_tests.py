@@ -16,7 +16,8 @@ app's own: replace its tests with yours, and keep emu.py as it is.
 - fields: in the dual field demo, every frame is one field in its own palette,
   also when a pair is late, after an ST reset and on the way back to the menu;
 - keys: keys typed while the app starts do not leave the keyboard dead;
-- booster: B in the menu asks first, and leaves only when Return says so;
+- booster: B in the menu asks first, leaves only when Return says so, and leaves
+  Booster's global settings as they were, byte by byte;
 - cookies: a TOS with no cookie jar, and what an old program left in its place.
 """
 import os
@@ -85,8 +86,12 @@ KEY_B, RETURN, UP = 0x30, 0x1C, 0x48
 
 # The menu's "Leave for Booster?" window (draw_ask_booster in demo_menu.c).
 ASK_X, ASK_Y, ASK_W, ASK_H = 40, 78, 240, 48
-# What EmuMD logs when the firmware restarts with Booster as the app to boot.
-BOOSTER_NEXT = b"first run: the Booster's set-up"
+# What EmuMD logs at the jump to Booster, which it does not have; the global
+# settings in its flash file (GLOBAL_CONFIG_FLASH in memmap_rp.ld); and the code
+# the ST waits and cold-resets in, from its own RAM (UFW_RESET_STUB in userfw.s).
+JUMP = b"the firmware jumped to the Booster"
+GLOBAL_SETTINGS, SECTOR = 0x1FF000, 4096
+RESET_STUB, RESET_STUB_SIZE = 0x77F00, 28
 
 # The dual field (UFW_FIELD_* in userfw.s): all four pages and the DMA ring,
 # the entries of the two pairs, whether a pair is on screen, and the VBLs a
@@ -430,12 +435,25 @@ def menu_panel(emulator):
     return [row[48 * 3:272 * 3] for row in rows[38:162]]
 
 
+def global_settings(emulator):
+    """Booster's settings in the firmware's flash. EmuMD writes its file when
+    the device loses its power: at a cold reset."""
+    if os.path.exists(emulator.flash):
+        os.remove(emulator.flash)
+    emulator.send("hatari-shortcut coldreset")
+    return read(emulator.result(emulator.flash, GLOBAL_SETTINGS + SECTOR))[GLOBAL_SETTINGS:][:SECTOR]
+
+
 def test_booster(emulator, report, machine, boot):
-    """B in the menu. Must fail: the menu that left for Booster at once."""
+    """B in the menu. Must fail: the menu that left for Booster at once, and a
+    way out that writes the global settings. The jump itself needs a device."""
+    if not app_runs(emulator, report, boot):
+        return
+    settings = global_settings(emulator)
+    time.sleep(2)
     if not app_runs(emulator, report, boot):
         return
     log = os.path.join(emulator.work, "hatari.log")
-    starts = read(log).count(BOOSTER_NEXT)  # the blank flash of this run
     report.add(asks(emulator, False), "the menu shows no question")
     panel = menu_panel(emulator)
     emulator.send("hatari-event keydown 0x%02x" % SHIFT)
@@ -459,14 +477,20 @@ def test_booster(emulator, report, machine, boot):
         report.add(emulator.alive(LAST_FRAME), "the menu goes on")
         press(emulator, KEY_B)
         report.add(asks(emulator, True), "B asks again")
-    report.add(read(log).count(BOOSTER_NEXT) == starts, "nothing has left for Booster yet")
+    report.add(JUMP not in read(log), "nothing has left for Booster yet")
+    stub = emulator.peek_when(RESET_STUB, RESET_STUB, RESET_STUB_SIZE)
     press(emulator, RETURN)
+    window = emulator.cartridge()
+    report.add(window.count(read(emulator.result(stub, RESET_STUB_SIZE))) == 1,
+               "Return: the ST goes to its cold reset")
     end = time.time() + boot
-    while time.time() < end and read(log).count(BOOSTER_NEXT) == starts:
+    while time.time() < end and JUMP not in read(log):
         time.sleep(0.5)
-    report.add(read(log).count(BOOSTER_NEXT) == starts + 1, "Return leaves for Booster")
-    time.sleep(3)  # the ST waits before its cold reset
-    app_runs(emulator, report, boot)  # again: EmuMD has no Booster, and starts the app
+    report.add(JUMP in read(log), "the firmware jumps to Booster")
+    after = global_settings(emulator)
+    report.add(b"BOOT_FEATURE" in settings and after == settings,
+               "Booster's global settings are the same, byte by byte",
+               "%d bytes differ" % sum(a != b for a, b in zip(settings, after)))
 
 
 def test_cookies(emulator, report, machine, boot):
