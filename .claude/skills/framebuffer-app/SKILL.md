@@ -69,7 +69,10 @@ minimal `emul.c` + `CMakeLists.txt`. The manual steps:
    `while (true)` loop) with your own init + render loop. Keep everything
    above it (the boot sequence) and the `fb_pump_rom3()` / `ikbd_pump()` /
    `audio_render_frame()` calls. Drop `#include "demo.h"`.
-4. **`desc/app.json`**: set your `uuid` (must match the UUID passed to
+4. **`rp/src/aconfig.c`**: change the default of `ACONFIG_PARAM_FOLDER` to a
+   folder name no other app uses (`apply.sh` does not do this; the build
+   stops in a repository that still has the template's, `/test-fb`).
+5. **`desc/app.json`**: set your `uuid` (must match the UUID passed to
    `build.sh`).
 
 `examples/hello_text/emul.c` is a ready-made stripped `emul.c` to copy;
@@ -113,6 +116,13 @@ audio_render_frame();                          // every loop iteration: tops up 
                                                // on the YM, ~175 ms on the DMA chip)
 ```
 
+**More than 16 colours (dual field, ST and STE only):** two pictures of 16
+colours on alternate frames, `fb_publish_field(FB_FIELD_A, palette)` then
+`FB_FIELD_B`. AGT's idea (Douglas Little and its contributors: credit them).
+`docs/dual-field.md` is the guide: the palette from AGT's `pcs`, the header from
+`tools/png_to_dualfield.py`, the drawing code. It flickers at 25 Hz: **warn
+about photosensitive epilepsy before it starts.**
+
 **SD card:** the microSD is already mounted at boot
 (`sdcard_initFilesystem()` in `emul_start()`). Read/write with standard
 FatFs — `#include "ff.h"`, then `f_open` / `f_read` / `f_write` /
@@ -127,8 +137,9 @@ recompiling): defaults live in `rp/src/aconfig.c` `defaultEntries[]` as
 `aconfig.h`. Read: `settings_find_entry(aconfig_getContext(), "KEY")` →
 `->value` (always a string; `atoi()` for ints). Write:
 `settings_put_string` / `_integer` / `_bool(aconfig_getContext(), "KEY",
-v)` then `settings_save(aconfig_getContext(), true)`. (This is how the SD
-folder name `ACONFIG_PARAM_FOLDER` is supplied.)
+v)` then `settings_save(aconfig_getContext(), true)`. `ACONFIG_PARAM_FOLDER`
+is the app's own SD folder: keep every file there, never in another app's.
+With the development UUID the stored one is ignored and the default used.
 
 **The ST's boot** (`st_session.h`): `st_session_consume_boot()` is true once
 per ST boot (restart your app's state). `st_session_veto_boot("reason")`

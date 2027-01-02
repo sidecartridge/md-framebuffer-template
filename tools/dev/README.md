@@ -169,7 +169,8 @@ the difference. `app NAME [WORD]`
 runs the command defined as `DEVHOOKS_APP_<NAME>` in `rp/src/include`; the demo dispatcher
 (`demo.h`, `demo_dispatcher_devhook()`) has:
 
-- `demo N`: launch menu entry N (1-4 the demos, 5 the input test, 6 Arena, 7 Zap); `menu`: back
+- `demo N`: launch menu entry N (1-4 the demos, 5 the input test, 6 Arena, 7 Zap,
+  8 the dual field); `menu`: back
   to the menu. In debug builds Arena takes knobs as keys, for scripts: `key 0x4E` / `key 0x4A`
   (keypad + / -) add or remove an enemy, `key s` doubles their size, `key f` freezes the game,
   `key r` / `key a` redraw the arena once / every second.
@@ -183,7 +184,7 @@ runs the command defined as `DEVHOOKS_APP_<NAME>` in `rp/src/include`; the demo 
 - `audio_out 0|1`: from the ST's next boot, the DMA chip where there is one (0) or the YM (1):
   both outputs on one STE with a reset in between.
 - `tone HZ`: a sine through the PCM path, whose clicks are easy to hear; `tone 0` goes back to
-  `DEMO.YMS`.
+  `DEMO.YMS`, in `/test-fb` on the card.
 - `copy_mode MODE [PIECE]`: who copies the frame on the ST, from its next VBL (0 auto: the
   blitter on the DMA sound path; 1 the CPU; 2 the blitter), and the blitter's chunks per piece
   (0: 40). With the stopwatch on, the slack histogram shows what each one leaves.

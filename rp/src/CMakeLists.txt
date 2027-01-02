@@ -142,6 +142,7 @@ target_sources(${PROJECT_NAME} PRIVATE
         demo_cojorotozoom.c
         demo_input.c
         demo_games.c
+        demo_dualfield.c
         game_kit.c
         game_arena.c
         game_zap.c
@@ -262,6 +263,9 @@ add_definitions(-DRELEASE_DATE="${RELEASE_DATE}")
 # __DATE__ by default, the day of the compile, so two builds of one commit
 # made on different days differed; it is RELEASE_DATE instead.
 add_definitions(-DPICO_PROGRAM_BUILD_DATE="${RELEASE_DATE}")
+
+# Stops an app that still has the template's folder on the SD card
+include(${CMAKE_CURRENT_LIST_DIR}/app_folder.cmake)
 
 # Pass the APP_UUID_KEY to the C compiler
 if(DEFINED ENV{APP_UUID_KEY} AND NOT "$ENV{APP_UUID_KEY}" STREQUAL "")

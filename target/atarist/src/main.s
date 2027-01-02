@@ -43,8 +43,6 @@ PRE_RESET_WAIT		equ $FFFFF
 ; When not using the framebuffer, the endianness swap must be done in the atari ST
 DISPLAY_BYPASS_FRAMEBUFFER 	equ 1
 
-_conterm			equ $484	; Conterm device number
-
 
 ; Constants needed for the commands
 RANDOM_TOKEN_POST_WAIT:   equ $1                             ; Wait cycles after the RNG is ready
@@ -190,7 +188,9 @@ pre_auto:
 	lea SCREEN_SIZE(a2), a2		; Move to the work area just after the screen memory
 	move.l a2, a3				; Save the relocation destination address in A3
 	; Copy the code out of the ROM to avoid unstable behavior
-    move.l #end_rom_code - start_rom_code, d6
+    ; In longs, rounded up: a size that is not a whole number of longs would
+    ; leave its last word behind.
+    move.l #end_rom_code - start_rom_code + 3, d6
     lea start_rom_code, a1    ; a1 points to the start of the code in ROM
     lsr.w #2, d6
     subq #1, d6
@@ -202,9 +202,6 @@ pre_auto:
 start_rom_code:
 ; We assume the screen memory address is in D0 after the get_screen_base call
 	move.l d0, a6				; Save the screen memory address in A6
-
-; Enable bconin to return shift key status
-	or.b #%1000, _conterm.w
 
 ; Get the resolution of the screen. High-res (640x400 mono) is not
 ; supported by the framebuffer template; bail to GEM with a message

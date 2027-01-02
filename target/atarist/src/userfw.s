@@ -54,6 +54,16 @@
 ; $78000.
 VIDEO_BASE_ADDR_HIGH  equ $FFFF8201
 VIDEO_BASE_ADDR_MID   equ $FFFF8203
+; The screen's frequency: bit 1 set is 50 Hz, clear 60 Hz. userfw counts on
+; 50 frames a second: an audio slice holds a 50 Hz frame's samples (at 60 Hz
+; the YM plays 93 of its 112 and the rest is lost), and the full-screen copy
+; takes more than a 60 Hz frame. So an ST or an STE (their Mega models too)
+; runs at 50 Hz while userfw does, also under a TOS that starts at 60 Hz, and
+; gets TOS's frequency back on the way out. VIDEO_FORCE_50HZ = 0 leaves the
+; frequency as TOS set it.
+VIDEO_SYNC            equ $FFFF820A
+VIDEO_SYNC_50HZ_BIT   equ 1
+VIDEO_FORCE_50HZ      equ 1
 
 ; Palette index 0 doubles as the border colour. We poke it at three
 ; points in the VBL loop so the ST border visualises blit timing
@@ -129,6 +139,8 @@ UFW_VBL_COUNT         equ $00077F90          ; word
 UFW_FRAME_VBL         equ $00077F92          ; word
 ; The stopwatch's wraps (TIME_STUDY).
 UFW_SW_WRAPS          equ $00077F94          ; word
+; TOS's palette, saved at boot and put back on the way out to GEM.
+UFW_TOS_PALETTE       equ $00077F96          ; PALETTE_SIZE bytes, up to $77FB5
 UFW_VBL_VEC_SAVE      equ $00077FE0          ; longword: TOS VBL vector ($70)
 UFW_PHYSBASE_SAVE     equ $00077FE8          ; longword: XBIOS Physbase result
 UFW_SCREEN_PAGE       equ $00077FEC          ; longword: current draw page address
@@ -277,6 +289,28 @@ UFW_SCREEN_A          equ $00070000
 UFW_SCREEN_B          equ $00078000
 UFW_SCREEN_XOR        equ (UFW_SCREEN_A ^ UFW_SCREEN_B)
 
+; Dual field (see FIELD_ADDR). Two pairs of pages, the one on screen and the
+; one being filled: the two pages above, and two more below the DMA ring. Once
+; a pair is whole, userfw_vbl alone writes the palette and the video base: at
+; every VBL the palette of the field that starts now and the address of the
+; next one, since the shifter takes an address a frame later than a colour. It
+; changes pair only when a field A is next, so a late copy repeats the old
+; pair and never shows a field in the other's colours.
+UFW_FIELD_PAGE_A      equ $0005F000
+UFW_FIELD_PAGE_B      equ $00067000          ; up to $6ECFF; UFW_DMA_RING is at $6F000
+; One entry a field: its palette, then its page's address. An entry's offset
+; is its pair (bit 7) plus its field (bit 6). They and the state are in the
+; tail of SCREEN_A's allocation, below UFW_RESET_STUB.
+UFW_FIELD_ENTRIES     equ (UFW_SCREEN_A + 32000)   ; $77D00, 256 bytes
+FIELD_PAIR            equ 128
+FIELD_SIZE            equ 64
+FIELD_ENTRY_PAGE      equ PALETTE_SIZE             ; longword
+UFW_FIELD_ON          equ (UFW_FIELD_ENTRIES + 2 * FIELD_PAIR) ; word: a pair is on screen
+UFW_FIELD_NEXT        equ (UFW_FIELD_ON + 2)       ; word: the entry of the field that starts next
+UFW_FIELD_READY       equ (UFW_FIELD_NEXT + 2)     ; word: the hidden pair is whole
+UFW_FIELD_TAKEN       equ (UFW_FIELD_READY + 2)    ; word: the last field copied, or FIELD_LEFT, or 0
+FIELD_LEFT            equ 3                        ; the first ordinary frame after a pair
+
 ; --- YM2149 sound chip (channels A and B as a fake DAC) --------------
 ;
 ; PSG access: write a register number to $FFFF8800 (latch), then
@@ -351,6 +385,7 @@ MFP_IERB              equ $FFFFFA09          ; interrupt enable B
 MFP_IPRA              equ $FFFFFA0B          ; interrupt pending A (Timer-B = bit 0)
 MFP_ISRA              equ $FFFFFA0F          ; in-service A (Timer-A ack = bit 5)
 MFP_IMRA              equ $FFFFFA13          ; interrupt mask A
+MFP_IPRB              equ $FFFFFA0D          ; interrupt pending B
 MFP_IMRB              equ $FFFFFA15          ; interrupt mask B
 MFP_VR                equ $FFFFFA17          ; vector register (high nibble = vector base, bit 3 = S: 1=software EOI, 0=auto-EOI)
 MFP_TACR              equ $FFFFFA19          ; Timer-A control register (cleared at boot for safety)
@@ -477,18 +512,18 @@ MFP_GPIP4_BIT         equ 6          ; IERB / IMRB bit of the ACIA interrupt
 ; ROM3 reads, the TOS version's two bytes then the machine; on the hello the
 ; RP writes CMD_NOP to the sentinel and starts its session over. Windows and
 ; the machine byte: see cart_shared.h and st_session.h.
-P_COOKIES             equ $5A0        ; _p_cookies: the cookie jar, 0 on TOS 1.0x
+SYSBASE               equ $4F2        ; _sysbase: the TOS header, or TOS's copy of it in RAM
+TOS_WITH_COOKIES      equ $0106       ; the first TOS version with a cookie jar
+P_COOKIES             equ $5A0        ; _p_cookies: the cookie jar; before TOS 1.06 it
+                                      ; keeps what an old program left, also after a reset
 RESET_VECTOR_HI       equ $4          ; high word of the reset PC: $00FC on a 192 KB TOS
 TOS_ROM_192K          equ $FC0000     ; TOS header (version word at +2), 192 KB TOS
 TOS_ROM_256K          equ $E00000     ; TOS header, 256 KB TOS and later
 
-; Save area for vectors + MFP regs we'll restore on ESC exit. Lives
-; in the top 32 bytes of the 4 KB copied-code area below ST screen
-; memory (pre_auto in main.s relocates start_rom_code..end_rom_code
-; into that area; the bootstrap occupies the bottom ~1 KB, leaving
-; the top free). A5 holds the pointer (physbase - UFW_SAVE_SIZE)
-; throughout the userfw run; the exit path recomputes from D6
-; (physbase save) in case anything clobbered A5.
+; Save area for vectors + MFP regs we'll restore on ESC exit, in userfw's
+; state area. It used to be the 32 bytes below TOS's screen: on a 512 KB ST
+; that screen is at $78000 and the two overlapped. A5 points to it at boot
+; and again on the way out.
 ;   offset  0: $68  HBL vector save (long)
 ;   offset  4: $110 Timer-D vector save (long)
 ;   offset  8: $114 Timer-C vector save (long)
@@ -500,8 +535,9 @@ TOS_ROM_256K          equ $E00000     ; TOS header, 256 KB TOS and later
 ;   offset 26: MFP IMRA save (byte)
 ;   offset 27: MFP IMRB save (byte)
 ;   offset 28: MFP VR save (byte) -- S-bit + vector base, switched to auto-EOI under userfw
-;   offset 29-31: reserved / padding (longword align)
-UFW_SAVE_SIZE         equ 32
+;   offset 29: the screen's frequency as TOS had it (VIDEO_SYNC, byte)
+;   offset 30-31: reserved / padding (longword align)
+UFW_SAVE              equ $00077FB8          ; 32 bytes, up to $77FD7
 
     section text
 
@@ -527,6 +563,9 @@ userfw:
     lea     ST_TOS_LO_WINDOW, a0
     tst.b   (a0, d0.w)
     moveq   #0, d0                        ; no cookie jar: an ST
+    move.l  SYSBASE.w, a0
+    cmpi.w  #TOS_WITH_COOKIES, 2(a0)      ; before TOS 1.06 P_COOKIES is not TOS's
+    blo.s   .hello_send
     move.l  P_COOKIES.w, d1
     beq.s   .hello_send
     movea.l d1, a0
@@ -572,20 +611,27 @@ userfw:
     lea     ST_FEATURES_WINDOW, a0
     tst.b   (a0, d1.w)
 
+    ; TOS's palette, for the way out to GEM: .vbl_loop writes the RP's.
+    lea     PALETTE_BASE.w, a1
+    lea     UFW_TOS_PALETTE, a2
+    moveq   #(PALETTE_SIZE / 4) - 1, d0
+.save_tos_palette:
+    move.l  (a1)+, (a2)+
+    dbf     d0, .save_tos_palette
+
     ; Save TOS's VBL vector and install ours. We're in supervisor mode
     ; (entered via CA_INIT) so writing $70.w is legal.
+    clr.w   UFW_FIELD_ON                     ; userfw_vbl reads it
     move.l  VBL_VECTOR.w, UFW_VBL_VEC_SAVE   ; TOS VBL vector saved in RAM
     lea     userfw_vbl(pc), a0
     move.l  a0, VBL_VECTOR.w
 
     ; --- IKBD ownership setup ------------------------------------
     ;
-    ; A5 = save area pointer (physbase - 32). Used at boot to save
-    ; the 6 IRQ vectors + MFP IER/IMR; ESC exit recomputes A5 from
-    ; UFW_PHYSBASE_SAVE before reading the save area, so A5 doesn't
-    ; need to survive the per-VBL FBDRV_INLINE expansion.
-    movea.l UFW_PHYSBASE_SAVE, a5
-    lea     -UFW_SAVE_SIZE(a5), a5
+    ; A5 = the save area (UFW_SAVE), for the 6 IRQ vectors and the MFP's
+    ; registers; the ESC exit loads it again, so A5 doesn't need to
+    ; survive the per-VBL FBDRV_INLINE expansion.
+    lea     UFW_SAVE, a5
 
     ; The command sentinel at CMD_MAGIC_SENTINEL_ADDR is RP-owned (m68k
     ; can't write to the cart shared region) and is zeroed by the
@@ -611,6 +657,18 @@ userfw:
     move.b  MFP_IMRA.w, 26(a5)
     move.b  MFP_IMRB.w, 27(a5)
     move.b  MFP_VR.w, 28(a5)             ; TOS uses S=1 (software EOI); we override below
+
+    ; 50 Hz from here to the way out (see VIDEO_SYNC). A TT's and a Falcon's
+    ; screens are left alone.
+    ifne    VIDEO_FORCE_50HZ
+    move.b  VIDEO_SYNC.w, 29(a5)
+    move.w  UFW_MACHINE, d0
+    lsr.w   #4, d0
+    cmpi.w  #MACHINE_FAMILY_STE, d0
+    bhi.s   .sync_kept
+    bset    #VIDEO_SYNC_50HZ_BIT, VIDEO_SYNC.w
+.sync_kept:
+    endc
 
     ; Install dummies at HBL / Timer-A / Timer-B / Timer-C / Timer-D
     ; / ACIA. userfw_dummy_irq is a single rte; PC-relative for the
@@ -829,6 +887,16 @@ userfw:
     ; UFW_SCREEN_A and UFW_SCREEN_B via XOR with UFW_SCREEN_XOR.
     move.l  #UFW_SCREEN_A, UFW_SCREEN_PAGE
 
+    ; No fields on screen yet, and where their pages are.
+    clr.w   UFW_FIELD_NEXT
+    clr.w   UFW_FIELD_READY
+    clr.w   UFW_FIELD_TAKEN
+    lea     UFW_FIELD_ENTRIES + FIELD_ENTRY_PAGE, a1
+    move.l  #UFW_SCREEN_A, (a1)
+    move.l  #UFW_SCREEN_B, FIELD_SIZE(a1)
+    move.l  #UFW_FIELD_PAGE_A, FIELD_PAIR(a1)
+    move.l  #UFW_FIELD_PAGE_B, FIELD_PAIR+FIELD_SIZE(a1)
+
     ; The frame now in the cart framebuffer counts as seen: the first blit
     ; waits for the RP's next publish (see FB_FRAME_COUNTER_ADDR).
     move.w  FB_FRAME_COUNTER_ADDR, UFW_LAST_FRAME
@@ -921,10 +989,14 @@ userfw:
     ; ~20 us. Apps that don't want RP-driven palette can leave the
     ; cart slot zero (= all-black screen, since the m68k still
     ; publishes it every frame) -- swap the load EA below for
-    ; their own palette source if needed.
+    ; their own palette source if needed. While fields alternate the
+    ; palettes are theirs, and userfw_vbl writes them.
+    tst.w   UFW_FIELD_ON
+    bne.s   .palette_done
     lea     PALETTE_ADDR, a5
     movem.l (a5), d0-d7
     movem.l d0-d7, PALETTE_BASE.w
+.palette_done:
 
     ; Blit only a frame the RP has finished publishing, and only once
     ; (see FB_FRAME_COUNTER_ADDR), and no sooner than the profile's VBLs a
@@ -938,6 +1010,11 @@ userfw:
     move.w  FB_FRAME_COUNTER_ADDR, d0
     cmp.w   UFW_LAST_FRAME, d0
     beq     .input_check
+    movea.l UFW_SCREEN_PAGE, a5           ; where the copy goes
+    move.w  FIELD_ADDR, d3                ; a field, or the first frame after one?
+    or.w    UFW_FIELD_ON, d3
+    bne     .field_frame                  ; its page in A5, then back here
+.take_frame:
     move.w  d0, UFW_LAST_FRAME
     move.w  UFW_VBL_COUNT, UFW_FRAME_VBL
     STUDY_POINT STUDY_POINT_COPY
@@ -950,7 +1027,6 @@ userfw:
     ; from the page's last chunk back to its first (BLT_DST_Y_INC), then
     ; the tail in natural order. Either way A5 ends at the page start, as
     ; .after_copy expects.
-    movea.l UFW_SCREEN_PAGE, a5
     tst.w   UFW_HAS_BLITTER
     beq     .copy_cpu
     move.w  BLIT_MODE_ADDR, d1
@@ -1041,6 +1117,8 @@ userfw:
 
 .after_copy:
     STUDY_POINT STUDY_POINT_COPIED
+    tst.w   UFW_FIELD_TAKEN
+    bne     .field_copied
 
     ; Flip the video base to the just-written page. A5 still holds
     ; UFW_SCREEN_PAGE (preserved by FBDRV_INLINE). Only the MID byte
@@ -1064,6 +1142,7 @@ userfw:
     ; VBL (the FB is free here -- blit done, page flipped). The RP's
     ; commemul ring captures the read; fb_publish() on the RP blocks
     ; until it sees this before running the next chunky-to-planar.
+.frame_ack:
     tst.b   VBLSYNC_ADDR
 
 .input_check:
@@ -1131,10 +1210,8 @@ userfw:
     clr.b   DMA_SND_CTRL.w
 .exit_sound:
 
-    ; Recompute the save-area pointer from UFW_PHYSBASE_SAVE in
-    ; case anything clobbered A5 during the run.
-    movea.l UFW_PHYSBASE_SAVE, a5
-    lea     -UFW_SAVE_SIZE(a5), a5
+    ; The save area again: the run used A5 for the copy.
+    lea     UFW_SAVE, a5
 
     ; Stop both timers so no IRQ can fire mid-restore.
     clr.b   MFP_TBCR.w
@@ -1158,6 +1235,18 @@ userfw:
     ; Restore TOS's VBL vector ($70 save from UFW_VBL_VEC_SAVE).
     move.l  UFW_VBL_VEC_SAVE, VBL_VECTOR.w
 
+    ; And TOS's frequency (an ST or an STE: see VIDEO_SYNC) and palette.
+    ifne    VIDEO_FORCE_50HZ
+    move.w  UFW_MACHINE, d0
+    lsr.w   #4, d0
+    cmpi.w  #MACHINE_FAMILY_STE, d0
+    bhi.s   .sync_left
+    move.b  29(a5), VIDEO_SYNC.w
+.sync_left:
+    endc
+    movem.l UFW_TOS_PALETTE, d0-d7
+    movem.l d0-d7, PALETTE_BASE.w
+
     ; Give TOS its mouse and joysticks back (see IKBD_CMD_RESET_HDR).
     IKBD_SEND IKBD_CMD_JOY_EVENTS
     IKBD_SEND IKBD_CMD_MOUSE_REL
@@ -1176,6 +1265,123 @@ userfw:
     trap    #14
     lea     12(sp), sp
     rts
+
+    ; --- Dual field (see UFW_FIELD_PAGE_A) ------------------------
+    ;
+    ; A new frame (its counter in D0) that is a field, or an ordinary one
+    ; while a pair is on screen: A5 = the page to copy it to, always in the
+    ; hidden pair. That pair is free once userfw_vbl has changed to the other
+    ; one: field B of the old pair may still be on screen for that VBL, and
+    ; field A is copied first.
+.field_frame:
+    moveq   #0, d1                        ; field A's entry in the pair
+    move.w  FIELD_ADDR, d3
+    beq.s   .field_leave
+    cmp.w   #FIELD_B, d3
+    beq.s   .field_b
+    tst.w   UFW_FIELD_READY               ; the last pair still waits for its turn:
+    bne     .input_check                  ; look again at the next VBL
+    bra.s   .field_entry
+.field_b:
+    cmp.w   #FIELD_A, UFW_FIELD_TAKEN
+    bne.s   .field_drop
+    moveq   #FIELD_SIZE, d1
+.field_entry:
+    move.w  UFW_FIELD_NEXT, d2            ; read once no change of pair can come
+    not.w   d2
+    and.w   #FIELD_PAIR, d2               ; the hidden pair
+    add.w   d1, d2
+    move.w  d3, UFW_FIELD_TAKEN
+    lea     UFW_FIELD_ENTRIES, a1
+    adda.w  d2, a1
+    lea     FIELD_PALETTE_ADDR, a2
+    rept    PALETTE_SIZE / 4
+    move.l  (a2)+, (a1)+
+    endr
+    movea.l (a1), a5                      ; FIELD_ENTRY_PAGE
+    bra     .take_frame
+.field_drop:                              ; a field B whose A this ST never saw
+    move.w  d0, UFW_LAST_FRAME
+    bra     .frame_ack
+.field_leave:
+    ; An ordinary frame: the pair on screen goes on until it is copied. A
+    ; pair that waited is dropped; userfw_vbl may have taken it just before.
+    clr.w   UFW_FIELD_READY
+    move.w  UFW_FIELD_NEXT, d2
+    not.w   d2
+    and.w   #FIELD_PAIR, d2
+    move.w  #FIELD_LEFT, UFW_FIELD_TAKEN
+    lea     UFW_FIELD_ENTRIES + FIELD_ENTRY_PAGE, a1
+    movea.l (a1, d2.w), a5
+    bra     .take_frame
+
+    ; The copy is over, A5 = its page.
+.field_copied:
+    move.w  UFW_FIELD_TAKEN, d3
+    cmp.w   #FIELD_A, d3
+    bne.s   .field_whole
+    tst.w   FIELD_ADDR                    ; still this frame's: no ack yet
+    bne     .frame_ack                    ; half a pair
+    bra.s   .field_turn                   ; an ordinary frame after a lone A
+.field_whole:
+    cmp.w   #FIELD_B, d3
+    bne.s   .field_turn
+    tst.w   UFW_FIELD_ON
+    beq.s   .field_turn
+    move.w  #1, UFW_FIELD_READY
+    bra     .frame_ack
+
+    ; From ordinary frames to fields or back. The shifter takes an address just
+    ; before the VBL and a palette at once: this late in the frame the address
+    ; could miss it, and a picture would show in the other's colours. So wait
+    ; for the next VBL, and take no new frame in that one: the old page is on
+    ; screen until it ends.
+.field_turn:
+    tst.b   VBLSYNC_ADDR
+    move.w  #-1, UFW_VBL_FLAG
+.field_wait:
+    stop    #$2300
+    tst.w   UFW_VBL_FLAG
+    bne.s   .field_wait
+    cmp.w   #FIELD_B, d3
+    bne.s   .field_left
+    move.w  UFW_FIELD_NEXT, d0            ; the first pair: its field A is next
+    not.w   d0
+    and.w   #FIELD_PAIR, d0
+    lea     UFW_FIELD_ENTRIES + FIELD_ENTRY_PAGE, a1
+    move.w  #$2700, sr
+    move.b  1(a1, d0.w), VIDEO_BASE_ADDR_HIGH.w
+    move.b  2(a1, d0.w), VIDEO_BASE_ADDR_MID.w
+    move.w  d0, UFW_FIELD_NEXT
+    move.w  #1, UFW_FIELD_ON
+    move.w  #$2300, sr
+    bra     .input_check
+.field_left:
+    ; An ordinary frame again: it shows from the next VBL, in PALETTE_ADDR's
+    ; colours. In one of the fields' own pages it is the only one there: the
+    ; next frame, in SCREEN_A, comes here too, for the base's high byte.
+    move.l  a5, d0
+    lsr.l   #8, d0
+    move.w  #$2700, sr
+    clr.w   UFW_FIELD_ON
+    move.b  d0, VIDEO_BASE_ADDR_MID.w
+    lsr.w   #8, d0
+    move.b  d0, VIDEO_BASE_ADDR_HIGH.w
+    move.w  #$2300, sr
+    move.l  #UFW_SCREEN_A, d1
+    move.w  #FIELD_PAIR, d2               ; the pair on screen
+    move.w  #FIELD_LEFT, d3
+    cmpa.l  d1, a5
+    blo.s   .field_page
+    move.l  a5, d1                        ; the other page of the two
+    eor.l   #UFW_SCREEN_XOR, d1
+    clr.w   d2
+    clr.w   d3
+.field_page:
+    move.l  d1, UFW_SCREEN_PAGE
+    move.w  d2, UFW_FIELD_NEXT
+    move.w  d3, UFW_FIELD_TAKEN
+    bra     .input_check
 
     ; --- CMD_RESET: cold-reset the ST, from RAM -------------------
     ;
@@ -1200,7 +1406,8 @@ userfw:
     jmp     UFW_RESET_STUB
 
 ; -------------------------------------------------------------------
-; userfw_vbl -- VBL interrupt handler. Three jobs:
+; userfw_vbl -- VBL interrupt handler. Three jobs, and the fields' palette
+; and address while a pair is on screen (UFW_FIELD_PAGE_A):
 ;   1. Tell the RP how many IKBD bytes have been read so far, low byte
 ;      (IKBD_COUNT_WINDOW): the RP checks it got every one, and uses the
 ;      report as a clock among the IKBD bytes.
@@ -1220,6 +1427,39 @@ userfw:
 ; firing. The ACIA IRQ ($118) is userfw's own (userfw_acia_irq), so
 ; GEMDOS's keyboard buffer is no longer filled; the keys go to the RP.
 userfw_vbl:
+    ifne    TIME_STUDY
+    movem.l d0-d2/a1, -(sp)
+    moveq   #STUDY_POINT_VBL, d2
+    bsr     study_report
+    movem.l (sp)+, d0-d2/a1
+    endc
+    ; The fields first, in the vertical blank and with Timer-B still allowed:
+    ; A0 is not touched here. About 50 us.
+    tst.w   UFW_FIELD_ON
+    beq.s   .fields_done
+    movem.l d0/a1-a2, -(sp)
+    move.w  UFW_FIELD_NEXT, d0
+    lea     UFW_FIELD_ENTRIES, a1
+    adda.w  d0, a1
+    lea     PALETTE_BASE.w, a2
+    rept    PALETTE_SIZE / 4
+    move.l  (a1)+, (a2)+                  ; the field that starts now
+    endr
+    eor.w   #FIELD_SIZE, d0
+    btst    #6, d0                        ; FIELD_SIZE: field B follows its A
+    bne.s   .field_next
+    tst.w   UFW_FIELD_READY
+    beq.s   .field_next
+    clr.w   UFW_FIELD_READY
+    eor.w   #FIELD_PAIR, d0
+.field_next:
+    move.w  d0, UFW_FIELD_NEXT
+    lea     UFW_FIELD_ENTRIES + FIELD_ENTRY_PAGE, a1
+    move.b  1(a1, d0.w), VIDEO_BASE_ADDR_HIGH.w
+    move.b  2(a1, d0.w), VIDEO_BASE_ADDR_MID.w
+    movem.l (sp)+, d0/a1-a2
+.fields_done:
+
     ; Move Timer-B to the next audio slice and tell the RP which one: a ROM3
     ; read at AUDIO_SLICE_WINDOW + the slice. The RP writes only the slices
     ; after it. Timer-B (IPL 6) can interrupt this handler (IPL 4), and it
@@ -1231,17 +1471,27 @@ userfw_vbl:
     ; so every byte it counted was forwarded before the report.
     move.w  #$2700, sr
     addq.w  #1, UFW_VBL_COUNT
-    ifne    TIME_STUDY
-    movem.l d0-d2/a1, -(sp)
-    moveq   #STUDY_POINT_VBL, d2
-    bsr     study_report
-    movem.l (sp)+, d0-d2/a1
-    endc
     move.l  d0, -(sp)
     moveq   #0, d0
     move.b  UFW_IKBD_COUNT+1, d0
     movea.l #IKBD_COUNT_WINDOW, a0
     tst.b   (a0, d0.w)
+
+    ; A byte in the keyboard ACIA with no interrupt pending: the MFP never saw
+    ; an edge, because the line was low already (a byte that came while the
+    ; IKBD settled at the start, before the interrupt was on; or an overrun).
+    ; It would stay low, and no later byte would interrupt either: read it, and
+    ; report it as lost. Read again next VBL if the ACIA still holds the line.
+    ; After the count: the report of a loss starts the decoder's guard, and a
+    ; count that has not changed ends it (ikbd_demux_tick()).
+    btst    #0, ACIA_KBD_STATUS.w
+    beq.s   .ikbd_served
+    btst    #MFP_GPIP4_BIT, MFP_IPRB.w
+    bne.s   .ikbd_served
+    tst.b   ACIA_KBD_DATA.w
+    tst.b   IKBD_OVERRUN_ADDR
+.ikbd_served:
+
     move.w  UFW_AUDIO_SLICE, d0
     addq.w  #1, d0
     and.w   #AUDIO_SLICES-1, d0

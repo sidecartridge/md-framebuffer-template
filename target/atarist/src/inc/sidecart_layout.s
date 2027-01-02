@@ -17,7 +17,9 @@
 ;   $FA4028  AUDIO_OUT_ADDR             2 B   (slot 6: the RP keeps the ST to the YM)
 ;   $FA402C  BLIT_MODE_ADDR             2 B   (slot 7: the CPU or the blitter copies the screen)
 ;   $FA4030  PROFILE_ADDR               2 B   (slot 8: the app's profile, read once at boot)
+;   $FA4034  FIELD_ADDR                 2 B   (slot 9: the published frame is a field of a pair)
 ;   $FA4040  PALETTE_ADDR               32 B  (slots 12..19: 16 palette words)
+;   $FA4060  FIELD_PALETTE_ADDR         32 B  (slots 20..27: that field's palette)
 ;   $FA4100  AUDIO_BUFFER_ADDR          4096 B (YM volume pairs, or DMA samples)
 ;   $FA5100  BOOT_STATUS_ADDR           2 B   read once in pre_auto: 0 = start
 ;   $FA5102  BOOT_MESSAGE_ADDR          126 B why the RP refused; printed before GEM
@@ -106,6 +108,17 @@ BLIT_MODE_AUTO          equ 0           ; the blitter on the DMA sound path, els
 BLIT_MODE_CPU           equ 1           ; the 68000's MOVEM loop
 BLIT_MODE_BLITTER       equ 2           ; the blitter, whatever the sound path
 BLIT_PIECE_DEFAULT      equ 40          ; about 1 ms: an IKBD byte waits less than its 1.28 ms
+
+; Dual field: two pictures with a palette each, shown on alternate VBLs. A
+; word the RP writes with every frame, before its counter: what the frame in
+; the cart framebuffer is. Field A then field B make a pair; each comes with
+; its palette at FIELD_PALETTE_ADDR, which the RP leaves alone until the ack
+; of that frame. Slots 9 and 20..27 of SHARED_VARIABLES.
+FIELD_ADDR              equ (SHARED_VARIABLES + (9 * 4))               ; $FA4034
+FIELD_NONE              equ 0           ; an ordinary frame, in PALETTE_ADDR's colours
+FIELD_A                 equ 1
+FIELD_B                 equ 2
+FIELD_PALETTE_ADDR      equ (SHARED_VARIABLES + (20 * 4))              ; $FA4060
 
 ; Boot block. The RP can refuse to start the app (st_session_veto_boot()): a
 ; non-zero status makes pre_auto print the NUL-terminated message and return

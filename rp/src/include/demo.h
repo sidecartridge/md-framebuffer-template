@@ -7,7 +7,7 @@
  * dispatcher in demo_menu.c owns the boot-menu UI, the demo-selection
  * state machine, and the ESC routing:
  *
- *   - In MENU state: numeric keys 1..7 start a demo; ESC exits to
+ *   - In MENU state: numeric keys 1..8 start a demo; ESC exits to
  *     GEM via the cart CMD_BOOT_GEM sentinel.
  *   - In ACTIVE state: ESC tears down the demo and returns to the
  *     menu; all other keys are forwarded to the demo via its
@@ -62,6 +62,7 @@ extern const demo_module_t demo_cojorotozoom;
 extern const demo_module_t demo_input;
 extern const demo_module_t demo_arena; /* the games (games.h), demo_games.c */
 extern const demo_module_t demo_zap;
+extern const demo_module_t demo_dualfield;
 
 /* Dispatcher entry points. Call init() once at boot; call
  * handle_key() for every popped IKBD event and render_frame() once
@@ -71,7 +72,7 @@ void demo_dispatcher_restart(void);
 void demo_dispatcher_handle_key(const ikbd_key_event_t *k);
 void demo_dispatcher_render_frame(void);
 
-/* The menu's music: DEMO.YMS from the SD card, else the built-in jingle.
+/* The menu's music: DEMO.YMS from the app's folder, else the built-in jingle.
  * Started by demo_dispatcher_init(); a demo that plays its own sound calls
  * it again when it leaves. */
 void demo_menu_music(void);
@@ -84,7 +85,7 @@ extern bool g_show_timing;
 /* Host commands for the dispatcher, debug builds only (devhooks.h;
  * `tools/dev/swd.py app NAME [WORD]`). demo_dispatcher_devhook() is their
  * handler, registered by emul.c. */
-#define DEVHOOKS_APP_DEMO 1       /* WORD 1..7: launch that menu item */
+#define DEVHOOKS_APP_DEMO 1       /* WORD 1..8: launch that menu item */
 #define DEVHOOKS_APP_MENU 2       /* back to the menu */
 #define DEVHOOKS_APP_OVERLAY 3    /* WORD 0 or 1: the DRAW/C2P readout */
 #define DEVHOOKS_APP_SLOW_FRAME 4 /* WORD: stall every frame this many ms */

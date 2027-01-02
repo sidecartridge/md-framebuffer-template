@@ -39,10 +39,14 @@
 #define FB_VBLSYNC_HIMASK   0xFF00u
 /* Safety net only: must comfortably exceed the worst-case latency from
  * "counter bumped" to "m68k VBLSYNC" (up to ~2 VBLs = 40 ms when c2p
- * overruns the slack and the m68k skips a frame). Firing early would
+ * overruns the slack and the m68k skips a frame; 60 ms at 25 fps, where the
+ * ST waits a VBL when it goes from fields to ordinary frames). Firing early would
  * let the next c2p race the blit -- so keep it generous; it should
  * never fire while the m68k is actually running. */
-#define FB_VSYNC_TIMEOUT_US 60000u
+#define FB_VSYNC_TIMEOUT_US 100000u
+/* A field A waits on the ST until the pair before it is on screen: two VBLs
+ * more, and twice that in the 25 fps profile. */
+#define FB_FIELD_TIMEOUT_US 200000u
 
 static volatile uint32_t s_vbl_seen;
 static uint32_t s_vbl_published;
@@ -97,7 +101,7 @@ int fb_init(const struct FB_MODE *mode) {
     return -1;
   }
   fb_screen.framebuffer =
-      (unsigned int *)((unsigned int)&__rom_in_ram_start__ +
+      (unsigned int *)((uintptr_t)&__rom_in_ram_start__ +
                        CART_FRAMEBUFFER_OFFSET);
   fb_screen.width = mode->h_pixels;
   fb_screen.height = mode->v_pixels;
@@ -360,7 +364,12 @@ void fb_set_copy_mode(uint8_t mode, uint8_t piece) {
       (uint16_t)(mode | (piece << 8));
 }
 
-void fb_publish(void) {
+/* Publishes the chunked buffer as an ordinary frame (CART_FIELD_NONE) or as a
+ * field with its palette. */
+static void publish_frame(uint16_t field, const uint16_t *palette) {
+  static uint16_t lastField = CART_FIELD_NONE;
+  const uint32_t timeout_us =
+      (lastField == CART_FIELD_NONE) ? FB_VSYNC_TIMEOUT_US : FB_FIELD_TIMEOUT_US;
   /* 1. Transpose chunked -> planar SCRATCH (RP RAM, dual-core). This is
    *    the slow part (~1 ms) but it does NOT touch the cart FB, so it
    *    runs unsynchronized and overlaps the m68k's blit of the previous
@@ -376,7 +385,7 @@ void fb_publish(void) {
   uint32_t t_wait = time_us_32();
   while (s_vbl_seen == s_vbl_published) {
     fb_pump_rom3();
-    if (time_us_32() - t_wait > FB_VSYNC_TIMEOUT_US) {
+    if (time_us_32() - t_wait > timeout_us) {
       fbAckTimeouts++;
       break;
     }
@@ -391,9 +400,26 @@ void fb_publish(void) {
   fb_planar_publish((uint16_t *)fb_screen.framebuffer);
   last_convert_us = transpose_us + (time_us_32() - t1);
 
+  uint8_t *window = (uint8_t *)&__rom_in_ram_start__;
+  if (palette != NULL) {
+    volatile uint16_t *slot =
+        (volatile uint16_t *)(window + CART_FIELD_PALETTE_OFFSET);
+    for (uint32_t i = 0; i < CART_PALETTE_ENTRIES; i++) {
+      slot[i] = palette[i];
+    }
+  }
+  *(volatile uint16_t *)(window + CART_FIELD_OFFSET) = field;
+  lastField = field;
+
   fb_frame_tick++;
   __sync_synchronize();
   *fb_frame_counter = fb_frame_tick;
+}
+
+void fb_publish(void) { publish_frame(CART_FIELD_NONE, NULL); }
+
+void fb_publish_field(enum FB_FIELD field, const uint16_t palette[16]) {
+  publish_frame((field == FB_FIELD_A) ? CART_FIELD_A : CART_FIELD_B, palette);
 }
 
 uint32_t fb_last_convert_us(void) { return last_convert_us; }

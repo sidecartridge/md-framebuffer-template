@@ -9,6 +9,9 @@
  *   - MENU + ESC = exit to GEM (CMD_BOOT_GEM via cart sentinel).
  *   - ACTIVE + ESC = teardown current demo, return to MENU.
  *
+ * 'B' in the menu asks before it leaves for Booster: a modal window over
+ * the menu, which takes every key until it is answered.
+ *
  * The dispatcher opts out of ikbd.c's built-in ESC auto-exit during
  * init so it can own the key end-to-end.
  */
@@ -16,7 +19,9 @@
 #include "demo.h"
 
 #include <stdint.h>
+#include <string.h>
 
+#include "aconfig.h"
 #include "audio.h"
 #include "audio_sample.h"
 #include "cart_shared.h"
@@ -106,8 +111,9 @@ typedef enum {
 static demo_state_t s_state;
 static const demo_module_t *s_active;
 static int s_menu_sel; /* highlighted menu item (0..MENU_ITEM_COUNT-1) */
+static bool s_ask_booster; /* "Leave for Booster?" waits for its answer */
 
-#define MENU_ITEM_COUNT 7
+#define MENU_ITEM_COUNT 8
 static const demo_module_t *const s_menu[MENU_ITEM_COUNT] = {
     &demo_parallax,
     &demo_3d,
@@ -116,18 +122,21 @@ static const demo_module_t *const s_menu[MENU_ITEM_COUNT] = {
     &demo_input,
     &demo_arena,
     &demo_zap,
+    &demo_dualfield,
 };
 
 /* IKBD scancodes for the menu hotkeys. ESC = $01 is the back/exit
- * key; 1..7 = $02..$08 on the unshifted top row. */
+ * key; 1..8 = $02..$09 on the unshifted top row. */
 #define IKBD_SC_ESC 0x01u
 #define IKBD_SC_1   0x02u
-#define IKBD_SC_7   0x08u
+#define IKBD_SC_8   0x09u
 #define IKBD_SC_D   0x20u  /* hidden: toggle DRAW/C2P readout (menu + demos) */
 #define IKBD_SC_B   0x30u  /* B = return to Booster (menu only) */
 #define IKBD_SC_RET 0x1Cu  /* Return = launch the highlighted item */
 #define IKBD_SC_UP  0x48u  /* move selection up */
 #define IKBD_SC_DOWN 0x50u /* move selection down */
+#define IKBD_SC_LEFT 0x4Bu
+#define IKBD_SC_RIGHT 0x4Du
 
 /* Beating logo palette: the silhouette ramp (idx 1..4) cycles through the
  * spectrum via three phase-shifted sines (classic plasma colour); idx 0
@@ -168,6 +177,34 @@ static void menu_beat_palette(uint32_t f) {
   s_menu_palette[14] = PALETTE_RGB(7, 4, 0);   /* selection highlight (amber) */
   s_menu_palette[15] = PALETTE_RGB(0, 0, 1);   /* dark backdrop */
   palette_set(s_menu_palette);
+}
+
+/* Every second pixel, as on a chessboard, so that the corners of a dotted
+ * border meet. */
+static void draw_dots(int x, int y, int w, int h, uint8_t color) {
+  for (int j = y; j < y + h; j++) {
+    for (int i = x + ((x + j + 1) & 1); i < x + w; i += 2) {
+      fb_fill_rect(i, j, 1, 1, color);
+    }
+  }
+}
+
+/* A modal window: drawn last, over the finished frame, while the keys go to
+ * its answer (demo_dispatcher_handle_key). It covers items 4 to 7 whole. */
+static void draw_ask_booster(void) {
+  const int w = 240, h = 48, x = (FB_CHUNKED_W - w) / 2, y = 78;
+  fb_fill_rect(x, y, w, h, 15);
+  draw_dots(x, y, w, 1, 0);
+  draw_dots(x, y + h - 1, w, 1, 0);
+  draw_dots(x, y, 1, h, 0);
+  draw_dots(x + w - 1, y, 1, h, 0);
+  font_align(FONT_ALIGN_CENTER);
+  font_set_color(0);
+  font_move(FB_CHUNKED_W / 2, y + 12);
+  font_print("Leave for Booster?");
+  font_set_color(14);
+  font_move(FB_CHUNKED_W / 2, y + 29);
+  font_print("Return: yes   Esc: no");
 }
 
 static void __not_in_flash_func(render_menu)(void) {
@@ -270,10 +307,10 @@ static void __not_in_flash_func(render_menu)(void) {
   static const char *const items[MENU_ITEM_COUNT] = {
       "1.  Uridium scroll", "2.  3D Solid",  "3.  Multi-sprite swarm",
       "4.  Cojorotozoom",   "5.  Input test", "6.  Arena (joystick)",
-      "7.  Zap (mouse)"};
+      "7.  Zap (mouse)",     "8.  Dual field sunset"};
   font_align(FONT_ALIGN_LEFT);
   for (int i = 0; i < MENU_ITEM_COUNT; i++) {
-    int iy = 46 + i * 13;
+    int iy = 44 + i * 12;
     if (i == s_menu_sel) {
       fb_fill_rect(56, iy - 2, 208, 12, 14); /* amber highlight bar */
       font_set_color(15);                    /* dark text on the bar */
@@ -304,6 +341,8 @@ static void __not_in_flash_func(render_menu)(void) {
     font_print(" US");
   }
 
+  if (s_ask_booster) draw_ask_booster();
+
   uint32_t draw_us = time_us_32() - t0;
   fb_publish();
   s_prev_draw_us = draw_us;
@@ -318,8 +357,8 @@ static void exit_to_gem(void) {
   s_state = DEMO_STATE_EXITING;
 }
 
-/* 'B': a last frame that says what happens -- the ST shows it while it
- * waits for its cold reset -- then leave for Booster. */
+/* 'B', once confirmed: a last frame that says what happens -- the ST shows
+ * it while it waits for its cold reset -- then leave for Booster. */
 static void return_to_booster(void) {
   fb_fill_rect(0, 0, FB_CHUNKED_W, FB_CHUNKED_H, 15);
   font_set_font(&font8x8);
@@ -331,11 +370,24 @@ static void return_to_booster(void) {
   st_session_return_to_booster();
 }
 
+/* DEMO.YMS in the app's own folder on the SD card; negative without it. */
+static int play_demo_yms(void) {
+  const SettingsConfigEntry *folder =
+      settings_find_entry(aconfig_getContext(), ACONFIG_PARAM_FOLDER);
+  if (folder == NULL) return -1;
+  static const char name[] = "/DEMO.YMS";
+  char path[SETTINGS_MAX_VALUE_LENGTH + sizeof(name)];
+  size_t len = strnlen(folder->value, SETTINGS_MAX_VALUE_LENGTH);
+  memcpy(path, folder->value, len);
+  memcpy(path + len, name, sizeof(name));
+  return audio_play_yms_file(path);
+}
+
 void demo_menu_music(void) {
   /* A .YMS file from the app folder first; on any failure (no SD, file
    * missing, bad header, rate mismatch) the baked-in Ghostbusters G1
    * jingle, so the menu always has sound. */
-  if (audio_play_yms_file("DEMO.YMS") < 0) {
+  if (play_demo_yms() < 0) {
     audio_play_loop(audio_sample_data, (uint32_t)sizeof(audio_sample_data));
   }
 }
@@ -358,6 +410,7 @@ static void back_to_menu(void) {
     s_active->teardown();
   }
   s_active = NULL;
+  s_ask_booster = false;
   s_state = DEMO_STATE_MENU;
 }
 
@@ -390,6 +443,28 @@ void demo_dispatcher_handle_key(const ikbd_key_event_t *k) {
     return;
   }
 
+  /* The question takes every key until it is answered: Return leaves, ESC or
+   * a cursor key stays, any other key does nothing. */
+  if (s_ask_booster) {
+    switch (k->scancode) {
+      case IKBD_SC_RET:
+        DPRINTF("dispatcher: confirmed -> return to Booster\n");
+        return_to_booster();
+        break;
+      case IKBD_SC_ESC:
+      case IKBD_SC_UP:
+      case IKBD_SC_DOWN:
+      case IKBD_SC_LEFT:
+      case IKBD_SC_RIGHT:
+        DPRINTF("dispatcher: staying in the menu\n");
+        s_ask_booster = false;
+        break;
+      default:
+        break;
+    }
+    return;
+  }
+
   /* 'D' toggles the DRAW/C2P timing readout globally -- works in the
    * menu and inside any demo (no demo binds 'D'). */
   if (k->scancode == IKBD_SC_D) {
@@ -405,8 +480,8 @@ void demo_dispatcher_handle_key(const ikbd_key_event_t *k) {
         exit_to_gem();
         break;
       case IKBD_SC_B:
-        DPRINTF("dispatcher: B from menu -> return to Booster\n");
-        return_to_booster();
+        DPRINTF("dispatcher: B from menu -> leave for Booster?\n");
+        s_ask_booster = true;
         break;
       case IKBD_SC_UP:
         s_menu_sel = (s_menu_sel + MENU_ITEM_COUNT - 1) % MENU_ITEM_COUNT;
@@ -418,7 +493,7 @@ void demo_dispatcher_handle_key(const ikbd_key_event_t *k) {
         launch_demo((unsigned)s_menu_sel);
         break;
       default:
-        if (k->scancode >= IKBD_SC_1 && k->scancode <= IKBD_SC_7) {
+        if (k->scancode >= IKBD_SC_1 && k->scancode <= IKBD_SC_8) {
           launch_demo((unsigned)(k->scancode - IKBD_SC_1));
         }
         break;
@@ -510,7 +585,7 @@ uint32_t demo_dispatcher_devhook(uint16_t commandId, const uint16_t *payload,
     case DEVHOOKS_APP_TONE:
       if (arg == 0u) {
         DPRINTF("dispatcher: host -> tone off, DEMO.YMS\n");
-        return audio_play_yms_file("DEMO.YMS") == 0 ? 1u : 0u;
+        return play_demo_yms() == 0 ? 1u : 0u;
       }
       DPRINTF("dispatcher: host -> tone %u Hz\n", (unsigned)arg);
       s_tone_step = (uint32_t)(((uint64_t)arg << 32) / AUDIO_DMA_RATE_HZ);

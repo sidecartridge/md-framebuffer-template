@@ -1,5 +1,96 @@
 # Changelog
 
+<!-- Each new version starts with two lines for its users: what they gain or
+     notice, in plain words. Highlights, no names of files or functions. -->
+
+## v1.2.0 (unreleased)
+
+Your app can show more than 16 colours at once on an ST or an STE, and runs at 50 Hz on those of any country.
+You can try it in an emulated Atari, without hardware, and its files stay in a folder of its own on the SD card.
+
+### New
+
+- Dual field: two pictures of 16 colours shown on alternate frames, so that the eye mixes them into
+  more (`fb_publish_field()` in `fb.h`). The mode is the idea of AGT, the Atari Game Tools, by Douglas
+  Little and its contributors. Menu entry 8 is a demo, a sunset over the sea, with a key to compare it
+  with 16 colours. **It flickers, 25 times a second, which can cause seizures in people with
+  photosensitive epilepsy:** the demo warns first and starts only when a key is pressed. For an ST or
+  an STE; not tried on a TT or a Falcon.
+- `B` in the demo menu asks before it leaves for Booster: Return leaves, Esc or a cursor key goes back
+  to the menu. It is an example of a modal window for your own app (`draw_ask_booster()` and the
+  first lines of the key handler in `demo_menu.c`).
+- `docs/dual-field.md` says how to get a dual field palette for your own pictures with AGT's colour
+  tool, and the new `tools/png_to_dualfield.py` turns them into a header.
+
+### Before you update an app
+
+- **Your app needs a folder name of its own on the SD card.** The build stops if the default
+  `FOLDER` in `rp/src/aconfig.c` is still `/test` or a template's. An installed app keeps the
+  folder it has stored, and a new name does not move the old one's files.
+- If you keep your own `aconfig.c`, copy `forceDevFolder()` and its call (see "Settings"). If you
+  keep your own `rp/src/CMakeLists.txt`, include `app_folder.cmake` as the template's does.
+
+### On the Atari
+
+- An ST or an STE (their Mega models too) whose TOS starts at 60 Hz, such as the US ones, runs
+  at 50 Hz while the app does and gets 60 Hz back on the way out to GEM. At 60 Hz the YM lost a
+  sixth of the sound and the full-screen copy did not fit in a frame. Not tried yet on a display
+  that only takes 60 Hz; `VIDEO_FORCE_50HZ = 0` in `userfw.s` leaves the frequency alone.
+- With TOS 1.00 to 1.04 the app no longer follows a cookie jar address an earlier program left
+  behind: after a reset it could crash the start. The jar is read from TOS 1.06 up, the first
+  with one.
+- Leaving to GEM on an ST with 512 KB: what the app had saved of TOS's lay on top of its own
+  variables there, so the way out put back garbage and the desktop never came.
+  What it saves of TOS's now has a place of its own, `UFW_TOS_PALETTE` and `UFW_SAVE` in
+  `userfw.s` (`$77F96`-`$77FD7`): an app that keeps data of its own there must move one of them.
+- A key pressed or the mouse moved while the app started could leave the keyboard, the mouse and the
+  joysticks dead until the next reset. They come back within a frame or two now.
+- Leaving to GEM gives TOS its colours back, and the app no longer leaves the keyboard set to
+  report the shift keys with every key (`_conterm`).
+- SELECT held while switching on is looked at before anything else, the clock and the settings
+  included, and a pressed button is read ten more times, so a glitch does not open Booster.
+
+### Settings
+
+- The global settings' defaults are read within their table, and every stored setting is looked
+  at, not only as many as there are defaults. Among an app's own settings, one it has no default
+  for is still not kept, and a save drops it, as before.
+- A stored key is read within its bounds.
+- With the development UUID the app always uses its own default folder on the SD card. All the apps
+  in development share that UUID and its settings, so one could use the folder another had stored.
+  With the app's own UUID nothing changes.
+- The template's folder is `/test-fb`, and not `/test`, which the apps made from it
+  copied and so shared. The demo menu plays `DEMO.YMS` from there; it read it from the card's root.
+- Leaving for Booster (`st_session_return_to_booster()`) no longer writes the global settings, which
+  are Booster's: it saves the app's own mode and jumps, as md-microfirmware-template does. Only the
+  factory reset, SELECT held for 10 seconds, still erases them. Not tried yet on a real machine.
+
+### Tools
+
+- The firmware runs in an emulated Atari, with EmuMD, by Neil Rackett: see `emu/README.md`.
+  `tools/dev/emu_tests.py` tests it there on four machines.
+- `tools/dev/stackdepth.py` gives one answer for one build. Before, it could report less stack
+  than the build needs: measure again any figure a decision rests on.
+- CI installs `stcmd` from atarist-toolkit-docker v1.5.0.
+- `rp/build.sh` no longer deletes git's `index.lock` files before a build: one may belong to a git
+  command still running in the repository. If a lock is in the way, git stops the build and names
+  the file. An app made from this template has its own copy of the script: take the line out there too.
+
+### Release
+
+- A release of an app outside SidecarTridge's account no longer fails at the upload to its server:
+  that step is skipped there, and without the AWS keys or with the development UUID.
+- `desc/app.json` is valid JSON: a comma too many carried over into the descriptor every
+  build makes from it.
+- `make tag` checks the settings version first. It runs the new `make check-release`, which
+  stops with an error unless `ACONFIG_VERSION_NUMBER` in `rp/src/include/aconfig.h` equals
+  `RELEASE_ACONFIG_VERSION` in the `Makefile` (1), so a value used only while developing never
+  reaches a release. An app that raises the version, to start its stored settings again from
+  the defaults, raises both.
+- `CLAUDE.md` says where the release UUID lives: the `APP_UUID` secret of the GitHub repository,
+  used by CI on pull requests and on the tag, with the development UUID as the fallback and for
+  local builds.
+
 ## v1.1.0 (2026-09-30)
 
 ### Sound
