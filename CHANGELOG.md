@@ -25,8 +25,10 @@
 ### TT and Falcon
 
 - A TT or a Falcon that starts in one of its own video modes is switched to ST low while the app
-  runs. TT high, like ST high, still returns to GEM with a message: a mono monitor cannot show low
-  res.
+  runs, and gets its mode and its colours back on the way out to GEM. With a mono monitor the app
+  still returns to GEM with a message, as on an ST: it cannot show low res.
+- Their screens keep their own frequency, about 60 Hz on VGA: what an app moves once a frame moves
+  a fifth faster than on an ST. The sound keeps its pitch.
 - The DMA sound chip plays on every machine that has one, as its `_SND` cookie reports: a TT
   and a Falcon as well as an STE and a Mega STE. Before, a TT played through the YM. The ST reports
   the chip to the RP with its other features (`CART_ST_FEATURE_DMA_SOUND`, `st_session_features()`).
@@ -34,7 +36,8 @@
 - The demo menu's readout (the `D` key) also says which output plays the sound: `SND DMA` or
   `SND YM`.
 
-By Neil Rackett, who tried it on a real TT and a real Mega STE. Not tried yet on a real Falcon.
+By Neil Rackett, who tried his version on a real TT and a real Mega STE. Giving the mode back came
+later and has only run in an emulated TT and Falcon. Nothing of this has run on a real Falcon yet.
 
 ### Settings
 
@@ -49,7 +52,7 @@ By Neil Rackett, who tried it on a real TT and a real Mega STE. Not tried yet on
 ### Tools
 
 - The firmware runs in an emulated Atari, with EmuMD, by Neil Rackett: see `emu/README.md`.
-  `tools/dev/emu_tests.py` tests it there on four machines.
+  `tools/dev/emu_tests.py` tests it there on an ST, an STE, a Mega STE, a TT and a Falcon.
 - `tools/dev/stackdepth.py` gives one answer for one build. Before, it could report less stack
   than the build needs: measure again any figure a decision rests on.
 - CI installs `stcmd` from atarist-toolkit-docker v1.5.0.

@@ -13,10 +13,15 @@ app's own: replace its tests with yours, and keep emu.py as it is.
   framebuffer and the palette the cartridge serves;
 - leave: 50 Hz while the app runs, and on the way out to GEM TOS's vectors,
   palette, screen and frequency as they were, with the ST still running;
+- video: a TT or a Falcon gets back the mode and the colours it started in, and
+  one with a mono monitor goes to GEM;
+- sound: the DMA chip plays where there is one, the YM elsewhere, and a TT's
+  speaker is off meanwhile;
 - keys: keys typed while the app starts do not leave the keyboard dead;
 - cookies: a TOS with no cookie jar, and what an old program left in its place.
 """
 import os
+import re
 import sys
 import time
 
@@ -24,9 +29,19 @@ import time
 os.environ.setdefault("EMUMD_CACHE", os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "builds", "emumd-cache"))
 
-from emu import MACHINES, find_pixels, main, read_png
+from emu import FALCON_MODES, MACHINES, find_pixels, main, read_png
 
-DEFAULT_MACHINES = ["st", "st-512k", "ste", "megaste"]
+# The screens a TT or a Falcon may start in: userfw changes the mode, or refuses it.
+for name, base, monitor, mode in (
+        ("tt-mono", "tt", "mono", None),
+        ("falcon-rgb", "falcon", "rgb", 0x012A),       # 640x400 in 16 colours
+        ("falcon-true-colour", "falcon", "vga", 0x0114),
+        ("falcon-mono", "falcon", "mono", None)):
+    MACHINES[name] = MACHINES[base][:4] + (MACHINES[base][4] + ["--monitor", monitor],)
+    if mode:
+        FALCON_MODES[name] = mode
+DEFAULT_MACHINES = ["st", "st-512k", "ste", "megaste", "tt", "tt-mono", "falcon", "falcon-rgb",
+                    "falcon-true-colour", "falcon-mono"]
 
 PORT = []  # the sources are written for both: see emu/README.md
 
@@ -76,6 +91,20 @@ SHIFTER_PALETTE = (0xFF8240, 32)
 # -(sp), twice. By then it has put everything else back.
 SETSCREEN = bytes.fromhex("2f3900077fe82f3900077fe8")
 TOS_HERTZ = {"st": 60, "st-512k": 60, "ste": 60, "megaste": 60}  # US images
+# Where that call ends: after it, move.w #5, -(sp) and trap #14.
+SETSCREEN_END = len(SETSCREEN) + 6
+VIDEO = {  # what a mode is, and on which machines
+    "the shifter's mode": (0xFF8260, 1, ""),
+    "the TT's mode": (0xFF8262, 2, "tt"),
+    "the TT's colours": (0xFF8400, 512, "tt"),
+    "the Falcon's line width": (0xFF820E, 4, "falcon"),
+    "the Falcon's shifter": (0xFF8266, 2, "falcon"),
+    "the Falcon's horizontal timing": (0xFF8282, 14, "falcon"),
+    "the Falcon's vertical timing": (0xFF82A2, 12, "falcon"),
+    "the Falcon's video control": (0xFF82C0, 4, "falcon"),
+    "the Falcon's colours": (0xFF9800, 1024, "falcon")}
+AUDIO_DMA, DMA_FRONT = (0x77F82, 2), (0x77F84, 2)  # UFW_AUDIO_DMA, UFW_DMA_FRONT
+SPEAKER_OFF = 0x40  # the YM's port A, on a TT
 
 ESC, KEY_5, SHIFT = 0x01, 0x06, 0x2A
 
@@ -138,11 +167,14 @@ def test_picture(emulator, report, machine, boot):
     """The app starts, takes a key and the ST shows what it drew. Must fail:
     emu.py's selftest, with one wrong pixel and with two palette entries
     swapped; and the menu, which never stands still."""
+    if mono(machine):
+        print("  no check: the app does not run on a mono monitor")
+        return
     if not app_runs(emulator, report, boot):
         return
     press(emulator, KEY_5)  # the input test: nothing moves until something is pressed
     time.sleep(3)
-    ste = MACHINES[machine][2] >> 16 == 1
+    ste = MACHINES[machine][2] >> 16 >= 1  # and a TT, and a Falcon
     place = None
     for _ in range(10):
         before = emulator.cartridge()
@@ -165,6 +197,9 @@ def test_leave(emulator, report, machine, boot):
     starts, before it takes them, not from userfw's own copy, which could be the damaged one.
     Must fail: v1.1.0 on st-512k, where userfw saved TOS's vectors over its own
     variables, put back garbage, and the desktop never came."""
+    if mono(machine):
+        print("  no check: the app does not run on a mono monitor")
+        return
     if not app_runs(emulator, report, boot):
         return
     # Not CA_INIT's address: an older TOS jumps there with its flag bits in the PC.
@@ -177,7 +212,8 @@ def test_leave(emulator, report, machine, boot):
     screen = int.from_bytes(low[V_BAS_AD:V_BAS_AD + 4], "big")
     if not app_runs(emulator, report, boot):
         return
-    report.add(emulator.peek(SYNC, 1)[0] & 2 == 2, "50 Hz while the app runs")
+    if machine in TOS_HERTZ:  # a TT's and a Falcon's screens keep their frequency
+        report.add(emulator.peek(SYNC, 1)[0] & 2 == 2, "50 Hz while the app runs")
     window = emulator.cartridge()
     if not report.add(window.count(SETSCREEN) == 1, "userfw's Setscreen call is found"):
         return
@@ -193,19 +229,111 @@ def test_leave(emulator, report, machine, boot):
     shown = emulator.peek(0xFF8201, 1)[0] << 16 | emulator.peek(0xFF8203, 1)[0] << 8
     report.add(base == shown == screen, "TOS's screen is back",
                "$%06X, shown $%06X, was $%06X" % (base, shown, screen))
-    got = emulator.peek(SYNC, 1)[0]
-    hertz = 50 if got & 2 else 60
-    report.add(hertz == TOS_HERTZ[machine], "TOS's frequency is back", "%d Hz" % hertz)
+    if machine in TOS_HERTZ:
+        hertz = 50 if emulator.peek(SYNC, 1)[0] & 2 else 60
+        report.add(hertz == TOS_HERTZ[machine], "TOS's frequency is back", "%d Hz" % hertz)
     report.add(not emulator.peek(CONTERM, 1)[0] & 8, "the keyboard is as TOS leaves it (_conterm)")
     report.add(emulator.alive(), "the ST is running")
     time.sleep(10)
     report.look.append(emulator.screenshot("gem"))
 
 
+def mono(machine):
+    return machine.endswith("-mono")
+
+
+def video_when(emulator, machine, code, name):
+    """The video state the next time the CPU gets to code: call what it returns."""
+    files = {what: (os.path.join(emulator.work, "%s-%x.bin" % (name, address)), address, size)
+             for what, (address, size, only) in VIDEO.items() if machine.startswith(only)}
+    emulator.debug_when(code, ["savebin %s $%x %d" % found for found in files.values()])
+    return lambda timeout: {what: read(emulator.result(path, size, timeout))
+                            for what, (path, _, size) in files.items()}
+
+
+def test_video(emulator, report, machine, boot):
+    """A TT's or a Falcon's own mode, from before main.s changes it to userfw's
+    last call. Must fail: a userfw that leaves the mode at ST low."""
+    if not machine.startswith(("tt", "falcon")):
+        print("  no check: not a TT or a Falcon")
+        return
+    if mono(machine):
+        seen = emulator.peek_when(USERFW, *LAST_FRAME)
+        emulator.send("hatari-shortcut warmreset")
+        time.sleep(40)
+        report.add(not os.path.exists(seen), "userfw does not start on a mono monitor")
+        report.add(emulator.alive(), "the ST is running")
+        report.look.append(emulator.screenshot("mono"))
+        return
+    if not app_runs(emulator, report, boot):
+        return
+    start = video_when(emulator, machine, emulator.long(0xFA0008) & 0xFFFFFF, "start")
+    emulator.send("hatari-shortcut warmreset")
+    before = start(boot)
+    if not app_runs(emulator, report, boot):
+        return
+    report.look.append(emulator.screenshot("running"))
+    window = emulator.cartridge()
+    end = video_when(emulator, machine,
+                     0xFA0000 + window.index(SETSCREEN) + SETSCREEN_END, "end")
+    press(emulator, ESC)
+    after = end(30)
+    for what, value in before.items():
+        wrong = [i for i in range(0, len(value), 2) if value[i:i + 2] != after[what][i:i + 2]]
+        report.add(not wrong, "TOS gets back " + what, "" if not wrong else
+                   "%d words differ, the first at %d: %s, was %s" % (
+                       len(wrong), wrong[0], after[what][wrong[0]:wrong[0] + 2].hex(),
+                       value[wrong[0]:wrong[0] + 2].hex()))
+    time.sleep(20)
+    report.add(emulator.alive(), "the ST is running")
+    report.look.append(emulator.screenshot("gem"))
+
+
+def port_a(emulator, mark, timeout=20):
+    """The YM's port A, which "info ym" prints in the log; None if it does not."""
+    emulator.send("hatari-debug echo %s\\n" % mark)
+    emulator.send("hatari-debug info ym")
+    end = time.time() + timeout
+    while time.time() < end:
+        with open(os.path.join(emulator.work, "hatari.log"), errors="replace") as handle:
+            found = re.search(r"^%s$.*?^Reg \$0E : \$([0-9A-F]{2})" % mark, handle.read(),
+                              re.M | re.S)
+        if found:
+            return int(found.group(1), 16)
+        time.sleep(0.1)
+    return None
+
+
+def test_sound(emulator, report, machine, boot):
+    """Which output plays. Must fail: a TT before the _SND cookie chose it."""
+    if mono(machine):
+        print("  no check: the app does not run on a mono monitor")
+        return
+    if not app_runs(emulator, report, boot):
+        return
+    dma = int.from_bytes(emulator.peek(*AUDIO_DMA), "big") != 0
+    want = MACHINES[machine][2] >> 16 >= 1
+    report.add(dma == want, "the %s plays" % ("DMA chip" if want else "YM"))
+    if want:
+        fronts = {emulator.peek(*DMA_FRONT) for _ in range(5)}
+        report.add(len(fronts) > 1, "the ST follows the chip round its ring",
+                   "%d places seen" % len(fronts))
+    if machine.startswith("tt"):
+        got = port_a(emulator, "MARK_running")
+        report.add(got is not None and got & SPEAKER_OFF, "the TT's speaker is off", str(got))
+        press(emulator, ESC)
+        time.sleep(3)
+        got = port_a(emulator, "MARK_left")
+        report.add(got is not None and not got & SPEAKER_OFF, "and back in GEM", str(got))
+
+
 def test_keys(emulator, report, machine, boot):
     """Typing through the start of the app. Must fail: userfw_vbl
     without its check of the ACIA, where a byte that came while the IKBD settled
     blocked every later one."""
+    if mono(machine):
+        print("  no check: the app does not run on a mono monitor")
+        return
     if not app_runs(emulator, report, boot):
         return
     emulator.send("hatari-option --fast-forward off")
@@ -252,7 +380,8 @@ def test_cookies(emulator, report, machine, boot):
         return
     if not app_runs(emulator, report, boot):
         return
-    jar = b"_MCH" + (0x00010010).to_bytes(4, "big") + bytes(8)
+    jar = b"_MCH" + (0x00010010).to_bytes(4, "big")
+    jar += b"_SND" + (3).to_bytes(4, "big") + bytes(8)
     for name, pointer in (("an odd address", 0x12345), ("a Mega STE's jar", OLD_JAR)):
         emulator.poke(OLD_JAR, jar)
         emulator.poke(COOKIES, pointer.to_bytes(4, "big"))
@@ -264,6 +393,7 @@ def test_cookies(emulator, report, machine, boot):
         report.add(left, name + ": it was there after the reset", "or this proves nothing")
         got = int.from_bytes(emulator.peek(*MACHINE), "big")
         report.add(got == 0, name + ": the machine is an ST", "$%04X" % got)
+        report.add(emulator.peek(*AUDIO_DMA) == bytes(2), name + ": the YM plays")
         emulator.poke(COOKIES, bytes(4))  # a clean start for the next case
         emulator.send("hatari-shortcut coldreset")
         time.sleep(2)
@@ -271,7 +401,8 @@ def test_cookies(emulator, report, machine, boot):
             return
 
 
-TESTS = {"picture": test_picture, "leave": test_leave, "keys": test_keys, "cookies": test_cookies}
+TESTS = {"picture": test_picture, "leave": test_leave, "video": test_video, "sound": test_sound,
+         "keys": test_keys, "cookies": test_cookies}
 
 
 if __name__ == "__main__":

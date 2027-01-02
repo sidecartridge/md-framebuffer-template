@@ -147,6 +147,9 @@ UFW_TOS_PALETTE       equ $00077F96          ; PALETTE_SIZE bytes, up to $77FB5
 ; YM_PORTA_TT_SPEAKER), and the YM's port A as TOS left it.
 UFW_TT                equ $00077FD8          ; byte, of a word
 UFW_SPK_PORTA         equ $00077FDA          ; byte, of a word (bit 6 put back on exit)
+; The mode to put back on the way out to GEM, from main.s: the resolution in
+; the high word, a Falcon's mode in the low one; -1 to leave it as it is.
+UFW_TOS_MODE          equ $00077FDC          ; longword
 UFW_VBL_VEC_SAVE      equ $00077FE0          ; longword: TOS VBL vector ($70)
 ; The DMA sound chip found at boot (the _SND cookie): non-zero, else 0.
 UFW_HAS_DMA_SOUND     equ $00077FE4          ; word
@@ -530,6 +533,7 @@ UFW_SAVE              equ $00077FB8          ; 32 bytes, up to $77FD7
 
 userfw:
     ; --- Boot setup (runs once) ---
+    move.l  a5, UFW_TOS_MODE              ; main.s: a TT's or a Falcon's own mode
 
     ; Hello (see ST_HELLO_WINDOW). The TOS version comes from the ROM
     ; header, as md-microfirmware-template reads it; the machine from the
@@ -1020,6 +1024,8 @@ userfw:
     bne     .copy_cpu
     tst.w   UFW_AUDIO_DMA
     beq     .copy_cpu
+    cmpi.w  #(MACHINE_FAMILY_TT << 4), UFW_MACHINE
+    bhs     .copy_cpu                 ; a Falcon: its blitter is untried here
 .copy_blitter:
     lea     BLT_BASE.w, a1
     move.w  #2, BLT_SRC_X_INC-BLT_BASE(a1)
@@ -1252,13 +1258,14 @@ userfw:
     ; re-pump GEMDOS's keyboard buffer, GEM mouse cursor revives, etc.
     move.w  #$2300, sr
 
-    ; Restore screen base via XBIOS Setscreen.
-    move.w  #-1, -(sp)                ; no rez change
+    ; Restore the screen base, and a TT's or a Falcon's own mode, via XBIOS
+    ; Setscreen.
+    move.l  UFW_TOS_MODE, -(sp)
     move.l  UFW_PHYSBASE_SAVE, -(sp)  ; physical screen
     move.l  UFW_PHYSBASE_SAVE, -(sp)  ; logical screen
     move.w  #5, -(sp)                 ; XBIOS Setscreen
     trap    #14
-    lea     12(sp), sp
+    lea     14(sp), sp
     rts
 
     ; --- CMD_RESET: cold-reset the ST, from RAM -------------------

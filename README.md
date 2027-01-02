@@ -379,6 +379,10 @@ On a TT the internal speaker is off while your app runs (the sound goes
 to the TT's audio outputs) and comes back as TOS had it on the way out to
 GEM.
 
+A TT and a Falcon run the app in ST low, at their own screen's frequency
+(about 60 Hz on VGA, not 50), and get their video mode back on the way out.
+Move things by time, not by frame, if their speed matters.
+
 ### Generate audio live (callback)
 
 For dynamic sound in YM pairs, install a fill callback. The library asks it
