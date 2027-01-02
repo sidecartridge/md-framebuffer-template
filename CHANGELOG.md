@@ -62,7 +62,7 @@ later and has only run in an emulated TT and Falcon. Nothing of this has run on 
 - With the development UUID the app always uses its own default folder on the SD card. All the apps
   in development share that UUID and its settings, so one could use the folder another had stored.
   With the app's own UUID nothing changes.
-- The template's folder is `/md-framebuffer-template`, and not `/test`, which the apps made from it
+- The template's folder is `/test-fb`, and not `/test`, which the apps made from it
   copied and so shared. The demo menu plays `DEMO.YMS` from there; it read it from the card's root.
 - Leaving for Booster (`st_session_return_to_booster()`) no longer writes the global settings, which
   are Booster's: it saves the app's own mode and jumps, as md-microfirmware-template does. Only the

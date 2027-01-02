@@ -327,7 +327,7 @@ In the template app there is only an example of the settings:
 
 ```c
 static SettingsConfigEntry defaultEntries[] = {
-    {ACONFIG_PARAM_FOLDER, SETTINGS_TYPE_STRING, "/md-framebuffer-template"},
+    {ACONFIG_PARAM_FOLDER, SETTINGS_TYPE_STRING, "/test-fb"},
     {ACONFIG_PARAM_MODE, SETTINGS_TYPE_INT, "255"},  // 255: Menu mode
 };
 ```

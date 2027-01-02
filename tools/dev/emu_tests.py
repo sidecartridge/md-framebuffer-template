@@ -121,7 +121,7 @@ MACHINE = (0x77F80, 2)  # UFW_MACHINE: what userfw told the RP, 0 for an ST
 # The app's folder (aconfig.c's default), and another app's. EmuMD gives the app
 # the first settings sector (CONFIG_FLASH in memmap_rp.ld); the number is
 # ACONFIG_MAGIC_NUMBER and ACONFIG_VERSION_NUMBER in aconfig.h.
-OWN_FOLDER, OTHER_FOLDER = "md-framebuffer-template", b"emutest"
+OWN_FOLDER, OTHER_FOLDER = "test-fb", b"emutest"
 FLASH_SIZE, APP_SETTINGS, SETTINGS_MAGIC = 2 << 20, 0x1E0000, 0x1234 << 16 | 1
 
 
