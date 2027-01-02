@@ -3,7 +3,8 @@
  * Description: The app's sound, through the YM or the DMA sound chip.
  *
  * Two outputs, picked at every ST boot (audio.c):
- *   - on an STE or a Mega STE, the DMA sound chip: 8-bit samples at
+ *   - where the ST has one (its _SND cookie: an STE, a Mega STE, a TT, a
+ *     Falcon), the DMA sound chip: 8-bit samples at
  *     12,517 Hz, no interrupt per sample, from a ring in ST RAM that the ST
  *     fills every VBL from the cart buffer;
  *   - elsewhere (or when the app prefers it: audio_prefer_ym()), the YM: the

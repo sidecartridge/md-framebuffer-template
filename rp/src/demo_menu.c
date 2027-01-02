@@ -291,10 +291,14 @@ static void __not_in_flash_func(render_menu)(void) {
   font_print("B=return to Booster");
 
   /* Hidden DRAW/C2P readout (toggled with 'D'), previous frame's numbers
-   * on a dark strip at the bottom. */
+   * on a dark strip at the bottom, and at its right end the output the
+   * ST plays the sound through. */
   if (g_show_timing) {
     char num[11];
-    fb_fill_rect(0, FB_CHUNKED_H - 12, 210, 12, 15);
+    fb_fill_rect(0, FB_CHUNKED_H - 12, FB_CHUNKED_W, 12, 15);
+    font_align(FONT_ALIGN_LEFT);
+    font_move(FB_CHUNKED_W - 6 - 7 * 8, FB_CHUNKED_H - 10);
+    font_print(audio_uses_dma() ? "SND DMA" : "SND  YM");
     font_align(FONT_ALIGN_LEFT);
     font_move(6, FB_CHUNKED_H - 10);
     font_print("DRAW ");

@@ -75,3 +75,6 @@ tests/host/build/
 # EmuMD: the emulated card and the TOS images (linked locally)
 emu/sd/
 emu/tos/
+
+# macOS
+.DS_Store

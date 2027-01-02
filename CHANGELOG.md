@@ -22,6 +22,20 @@
 - SELECT held while switching on is looked at before anything else, the clock and the settings
   included, and a pressed button is read ten more times, so a glitch does not open Booster.
 
+### TT and Falcon
+
+- A TT or a Falcon that starts in one of its own video modes is switched to ST low while the app
+  runs. TT high, like ST high, still returns to GEM with a message: a mono monitor cannot show low
+  res.
+- The DMA sound chip plays on every machine that has one, as its `_SND` cookie reports: a TT
+  and a Falcon as well as an STE and a Mega STE. Before, a TT played through the YM. The ST reports
+  the chip to the RP with its other features (`CART_ST_FEATURE_DMA_SOUND`, `st_session_features()`).
+- A TT's internal speaker is off while the app runs, and back as TOS had it on the way out to GEM.
+- The demo menu's readout (the `D` key) also says which output plays the sound: `SND DMA` or
+  `SND YM`.
+
+By Neil Rackett, who tried it on a real TT and a real Mega STE. Not tried yet on a real Falcon.
+
 ### Settings
 
 - The global settings' defaults are read within their table, and every stored setting is looked

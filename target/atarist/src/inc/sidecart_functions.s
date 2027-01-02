@@ -1,8 +1,6 @@
 ; SidecarTridge Multi-device shared functions
 
 ; constants
-_p_cookies                              equ $5a0    ; pointer to the system Cookie-Jar
-
 COOKIE_JAR_MEGASTE                      equ $00010010 ; Mega STE computer
 SHARED_VARIABLE_SHARED_FUNCTIONS_SIZE   equ 16      ; Size of the shared variables for the shared functions
 SHARED_VARIABLE_HARDWARE_TYPE           equ 0       ; Hardware type of the Atari ST computer

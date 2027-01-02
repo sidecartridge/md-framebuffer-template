@@ -235,6 +235,8 @@ PAIRS = [
      lambda rp: rp["CART_ROM3_ST_FEATURES_WINDOW"]),
     ("ST feature: blitter", lambda st: st["ST_FEATURE_BLITTER"],
      lambda rp: rp["CART_ST_FEATURE_BLITTER"]),
+    ("ST feature: DMA sound", lambda st: st["ST_FEATURE_DMA_SOUND"],
+     lambda rp: rp["CART_ST_FEATURE_DMA_SOUND"]),
     # The stopwatch: Timer-A's tick, in nanoseconds (fb.c converts).
     ("stopwatch tick (ns)", lambda st: round(
         MFP_PRESCALER[st["TIMERA_STUDY_DIV10"]] * 1e9 / MFP_CLOCK_HZ),

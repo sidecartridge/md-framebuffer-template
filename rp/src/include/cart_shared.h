@@ -79,8 +79,8 @@
 
 /* Which way the ST plays the sound, as the RP asks: a word in slot 6 of
  * SHARED_VARIABLES, read once per ST boot. CART_AUDIO_OUT_AUTO (0, what
- * the window's erase leaves) takes the DMA sound chip on an STE or a Mega
- * STE and the YM elsewhere; CART_AUDIO_OUT_YM keeps to the YM (audio.c). */
+ * the window's erase leaves) takes the DMA sound chip where the ST has one
+ * and the YM elsewhere; CART_AUDIO_OUT_YM keeps to the YM (audio.c). */
 #define CART_AUDIO_OUT_OFFSET                                                 \
   (CART_SHARED_VARIABLES_OFFSET + (6 * 4))       /* $4028 */
 #define CART_AUDIO_OUT_AUTO              0u
@@ -150,7 +150,7 @@
  *     rate and reads one pair per fire; its VBL handler points the read
  *     cursor at the start of the next slice every VBL (below), so a frame
  *     reads the first 224 (or 878) bytes of one slice;
- *   - the DMA sound chip of an STE or a Mega STE: the whole buffer mirrors
+ *   - the DMA sound chip, where the ST has one: the whole buffer mirrors
  *     the ring of 8-bit signed samples the chip plays from ST RAM at the
  *     profile's rate. Every VBL the ST reports where the chip plays
  *     (CART_ROM3_DMA_POS_WINDOW, by CART_AUDIO_DMA_POS_UNIT bytes) and
@@ -303,6 +303,7 @@
 #define CART_ROM3_DMA_POS_WINDOW     0x8D00u
 #define CART_ROM3_ST_FEATURES_WINDOW 0x8E00u
 #define CART_ST_FEATURE_BLITTER      0x01u
+#define CART_ST_FEATURE_DMA_SOUND    0x02u /* the _SND cookie's DMA sound bit */
 
 /* The cart bus byte-swaps WITHIN each 16-bit word: RP stores LE,
  * m68k reads BE, and the swap makes that transparent for uint16_t.
