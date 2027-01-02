@@ -28,8 +28,11 @@ COMMAND_SYNC_USE_DSKBUF                 equ 0       ; Use different disk buffers
 ; Outputs:
 ;   d0.l contains the hardware type as stored in the shared variable SHARED_VARIABLE_HARDWARE_TYPE
 detect_hw:
+	move.l $4f2.w,a0            ; TOS's header (_sysbase)
+	cmp.w #$0106,2(a0)          ; The version of TOS: a jar exists since 1.06. Before, _p_cookies
+	blo _old_hardware           ; keeps what an old program left there, also after a reset
 	move.l _p_cookies.w,d0      ; Check the cookie-jar to know what type of machine we are running on
-	beq _old_hardware           ; No cookie-jar, so it's a TOS <= 1.04
+	beq _old_hardware           ; No cookie-jar
 	movea.l d0,a0               ; Get the address of the cookie-jar
 _loop_cookie:
 	move.l (a0)+,d0             ; The cookie jar value is zero, so old hardware again

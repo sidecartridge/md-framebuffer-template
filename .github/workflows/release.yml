@@ -17,6 +17,10 @@ env:
 jobs:
   build:
     runs-on: ${{ matrix.os }}
+    env:
+      # Only for SidecarTridge's own apps: in its account, with the AWS keys and
+      # an app UUID that is not the development one.
+      UPLOAD_S3: ${{ github.repository_owner == 'sidecartridge' && secrets.AWS_ACCESS_KEY_ID != '' && secrets.APP_UUID != '' && secrets.APP_UUID != '44444444-4444-4444-8444-444444444444' }}
     strategy:
       matrix:
         python-version: [ "3.10" ]
@@ -56,7 +60,7 @@ jobs:
           echo "PICO_TOOLCHAIN_PATH=$HOME/arm-gnu-toolchain/bin" >> "$GITHUB_ENV"
 
     - name: Install AtariST Toolkit Docker image
-      run: curl -sL https://github.com/sidecartridge/atarist-toolkit-docker/releases/download/v1.3.0/install_atarist_toolkit_docker.sh | bash
+      run: curl -sL https://github.com/sidecartridge/atarist-toolkit-docker/releases/download/v1.5.0/install_atarist_toolkit_docker.sh | bash
 
     - name: Date the build by its commit
       run: echo "RELEASE_DATE=$(git log -1 --format=%cd --date=format:'%Y-%m-%d %H:%M:%S')" >> "$GITHUB_ENV"
@@ -112,9 +116,7 @@ jobs:
         make_latest: true
 
     - name: Upload artifacts to S3
-      # Skip S3 publishing for development builds (the dev UUID). A real
-      # release sets the APP_UUID secret to the app's own UUID.
-      if: env.APP_UUID != '44444444-4444-4444-8444-444444444444'
+      if: env.UPLOAD_S3 == 'true'
       env:
         AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
         AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
@@ -134,5 +136,3 @@ jobs:
             print(f"Uploading {local_path} to s3://{bucket_name}/{s3_path}")
             s3.upload_file(local_path, bucket_name, s3_path)
         EOF
-
-  

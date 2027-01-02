@@ -54,6 +54,16 @@
 ; $78000.
 VIDEO_BASE_ADDR_HIGH  equ $FFFF8201
 VIDEO_BASE_ADDR_MID   equ $FFFF8203
+; The screen's frequency: bit 1 set is 50 Hz, clear 60 Hz. userfw counts on
+; 50 frames a second: an audio slice holds a 50 Hz frame's samples (at 60 Hz
+; the YM plays 93 of its 112 and the rest is lost), and the full-screen copy
+; takes more than a 60 Hz frame. So an ST or an STE (their Mega models too)
+; runs at 50 Hz while userfw does, also under a TOS that starts at 60 Hz, and
+; gets TOS's frequency back on the way out. VIDEO_FORCE_50HZ = 0 leaves the
+; frequency as TOS set it.
+VIDEO_SYNC            equ $FFFF820A
+VIDEO_SYNC_50HZ_BIT   equ 1
+VIDEO_FORCE_50HZ      equ 1
 
 ; Palette index 0 doubles as the border colour. We poke it at three
 ; points in the VBL loop so the ST border visualises blit timing
@@ -129,6 +139,8 @@ UFW_VBL_COUNT         equ $00077F90          ; word
 UFW_FRAME_VBL         equ $00077F92          ; word
 ; The stopwatch's wraps (TIME_STUDY).
 UFW_SW_WRAPS          equ $00077F94          ; word
+; TOS's palette, saved at boot and put back on the way out to GEM.
+UFW_TOS_PALETTE       equ $00077F96          ; PALETTE_SIZE bytes, up to $77FB5
 UFW_VBL_VEC_SAVE      equ $00077FE0          ; longword: TOS VBL vector ($70)
 UFW_PHYSBASE_SAVE     equ $00077FE8          ; longword: XBIOS Physbase result
 UFW_SCREEN_PAGE       equ $00077FEC          ; longword: current draw page address
@@ -351,6 +363,7 @@ MFP_IERB              equ $FFFFFA09          ; interrupt enable B
 MFP_IPRA              equ $FFFFFA0B          ; interrupt pending A (Timer-B = bit 0)
 MFP_ISRA              equ $FFFFFA0F          ; in-service A (Timer-A ack = bit 5)
 MFP_IMRA              equ $FFFFFA13          ; interrupt mask A
+MFP_IPRB              equ $FFFFFA0D          ; interrupt pending B
 MFP_IMRB              equ $FFFFFA15          ; interrupt mask B
 MFP_VR                equ $FFFFFA17          ; vector register (high nibble = vector base, bit 3 = S: 1=software EOI, 0=auto-EOI)
 MFP_TACR              equ $FFFFFA19          ; Timer-A control register (cleared at boot for safety)
@@ -477,18 +490,18 @@ MFP_GPIP4_BIT         equ 6          ; IERB / IMRB bit of the ACIA interrupt
 ; ROM3 reads, the TOS version's two bytes then the machine; on the hello the
 ; RP writes CMD_NOP to the sentinel and starts its session over. Windows and
 ; the machine byte: see cart_shared.h and st_session.h.
-P_COOKIES             equ $5A0        ; _p_cookies: the cookie jar, 0 on TOS 1.0x
+SYSBASE               equ $4F2        ; _sysbase: the TOS header, or TOS's copy of it in RAM
+TOS_WITH_COOKIES      equ $0106       ; the first TOS version with a cookie jar
+P_COOKIES             equ $5A0        ; _p_cookies: the cookie jar; before TOS 1.06 it
+                                      ; keeps what an old program left, also after a reset
 RESET_VECTOR_HI       equ $4          ; high word of the reset PC: $00FC on a 192 KB TOS
 TOS_ROM_192K          equ $FC0000     ; TOS header (version word at +2), 192 KB TOS
 TOS_ROM_256K          equ $E00000     ; TOS header, 256 KB TOS and later
 
-; Save area for vectors + MFP regs we'll restore on ESC exit. Lives
-; in the top 32 bytes of the 4 KB copied-code area below ST screen
-; memory (pre_auto in main.s relocates start_rom_code..end_rom_code
-; into that area; the bootstrap occupies the bottom ~1 KB, leaving
-; the top free). A5 holds the pointer (physbase - UFW_SAVE_SIZE)
-; throughout the userfw run; the exit path recomputes from D6
-; (physbase save) in case anything clobbered A5.
+; Save area for vectors + MFP regs we'll restore on ESC exit, in userfw's
+; state area. It used to be the 32 bytes below TOS's screen: on a 512 KB ST
+; that screen is at $78000 and the two overlapped. A5 points to it at boot
+; and again on the way out.
 ;   offset  0: $68  HBL vector save (long)
 ;   offset  4: $110 Timer-D vector save (long)
 ;   offset  8: $114 Timer-C vector save (long)
@@ -500,8 +513,9 @@ TOS_ROM_256K          equ $E00000     ; TOS header, 256 KB TOS and later
 ;   offset 26: MFP IMRA save (byte)
 ;   offset 27: MFP IMRB save (byte)
 ;   offset 28: MFP VR save (byte) -- S-bit + vector base, switched to auto-EOI under userfw
-;   offset 29-31: reserved / padding (longword align)
-UFW_SAVE_SIZE         equ 32
+;   offset 29: the screen's frequency as TOS had it (VIDEO_SYNC, byte)
+;   offset 30-31: reserved / padding (longword align)
+UFW_SAVE              equ $00077FB8          ; 32 bytes, up to $77FD7
 
     section text
 
@@ -527,6 +541,9 @@ userfw:
     lea     ST_TOS_LO_WINDOW, a0
     tst.b   (a0, d0.w)
     moveq   #0, d0                        ; no cookie jar: an ST
+    move.l  SYSBASE.w, a0
+    cmpi.w  #TOS_WITH_COOKIES, 2(a0)      ; before TOS 1.06 P_COOKIES is not TOS's
+    blo.s   .hello_send
     move.l  P_COOKIES.w, d1
     beq.s   .hello_send
     movea.l d1, a0
@@ -572,6 +589,14 @@ userfw:
     lea     ST_FEATURES_WINDOW, a0
     tst.b   (a0, d1.w)
 
+    ; TOS's palette, for the way out to GEM: .vbl_loop writes the RP's.
+    lea     PALETTE_BASE.w, a1
+    lea     UFW_TOS_PALETTE, a2
+    moveq   #(PALETTE_SIZE / 4) - 1, d0
+.save_tos_palette:
+    move.l  (a1)+, (a2)+
+    dbf     d0, .save_tos_palette
+
     ; Save TOS's VBL vector and install ours. We're in supervisor mode
     ; (entered via CA_INIT) so writing $70.w is legal.
     move.l  VBL_VECTOR.w, UFW_VBL_VEC_SAVE   ; TOS VBL vector saved in RAM
@@ -580,12 +605,10 @@ userfw:
 
     ; --- IKBD ownership setup ------------------------------------
     ;
-    ; A5 = save area pointer (physbase - 32). Used at boot to save
-    ; the 6 IRQ vectors + MFP IER/IMR; ESC exit recomputes A5 from
-    ; UFW_PHYSBASE_SAVE before reading the save area, so A5 doesn't
-    ; need to survive the per-VBL FBDRV_INLINE expansion.
-    movea.l UFW_PHYSBASE_SAVE, a5
-    lea     -UFW_SAVE_SIZE(a5), a5
+    ; A5 = the save area (UFW_SAVE), for the 6 IRQ vectors and the MFP's
+    ; registers; the ESC exit loads it again, so A5 doesn't need to
+    ; survive the per-VBL FBDRV_INLINE expansion.
+    lea     UFW_SAVE, a5
 
     ; The command sentinel at CMD_MAGIC_SENTINEL_ADDR is RP-owned (m68k
     ; can't write to the cart shared region) and is zeroed by the
@@ -611,6 +634,18 @@ userfw:
     move.b  MFP_IMRA.w, 26(a5)
     move.b  MFP_IMRB.w, 27(a5)
     move.b  MFP_VR.w, 28(a5)             ; TOS uses S=1 (software EOI); we override below
+
+    ; 50 Hz from here to the way out (see VIDEO_SYNC). A TT's and a Falcon's
+    ; screens are left alone.
+    ifne    VIDEO_FORCE_50HZ
+    move.b  VIDEO_SYNC.w, 29(a5)
+    move.w  UFW_MACHINE, d0
+    lsr.w   #4, d0
+    cmpi.w  #MACHINE_FAMILY_STE, d0
+    bhi.s   .sync_kept
+    bset    #VIDEO_SYNC_50HZ_BIT, VIDEO_SYNC.w
+.sync_kept:
+    endc
 
     ; Install dummies at HBL / Timer-A / Timer-B / Timer-C / Timer-D
     ; / ACIA. userfw_dummy_irq is a single rte; PC-relative for the
@@ -1131,10 +1166,8 @@ userfw:
     clr.b   DMA_SND_CTRL.w
 .exit_sound:
 
-    ; Recompute the save-area pointer from UFW_PHYSBASE_SAVE in
-    ; case anything clobbered A5 during the run.
-    movea.l UFW_PHYSBASE_SAVE, a5
-    lea     -UFW_SAVE_SIZE(a5), a5
+    ; The save area again: the run used A5 for the copy.
+    lea     UFW_SAVE, a5
 
     ; Stop both timers so no IRQ can fire mid-restore.
     clr.b   MFP_TBCR.w
@@ -1157,6 +1190,18 @@ userfw:
 
     ; Restore TOS's VBL vector ($70 save from UFW_VBL_VEC_SAVE).
     move.l  UFW_VBL_VEC_SAVE, VBL_VECTOR.w
+
+    ; And TOS's frequency (an ST or an STE: see VIDEO_SYNC) and palette.
+    ifne    VIDEO_FORCE_50HZ
+    move.w  UFW_MACHINE, d0
+    lsr.w   #4, d0
+    cmpi.w  #MACHINE_FAMILY_STE, d0
+    bhi.s   .sync_left
+    move.b  29(a5), VIDEO_SYNC.w
+.sync_left:
+    endc
+    movem.l UFW_TOS_PALETTE, d0-d7
+    movem.l d0-d7, PALETTE_BASE.w
 
     ; Give TOS its mouse and joysticks back (see IKBD_CMD_RESET_HDR).
     IKBD_SEND IKBD_CMD_JOY_EVENTS
@@ -1242,6 +1287,22 @@ userfw_vbl:
     move.b  UFW_IKBD_COUNT+1, d0
     movea.l #IKBD_COUNT_WINDOW, a0
     tst.b   (a0, d0.w)
+
+    ; A byte in the keyboard ACIA with no interrupt pending: the MFP never saw
+    ; an edge, because the line was low already (a byte that came while the
+    ; IKBD settled at the start, before the interrupt was on; or an overrun).
+    ; It would stay low, and no later byte would interrupt either: read it, and
+    ; report it as lost. Read again next VBL if the ACIA still holds the line.
+    ; After the count: the report of a loss starts the decoder's guard, and a
+    ; count that has not changed ends it (ikbd_demux_tick()).
+    btst    #0, ACIA_KBD_STATUS.w
+    beq.s   .ikbd_served
+    btst    #MFP_GPIP4_BIT, MFP_IPRB.w
+    bne.s   .ikbd_served
+    tst.b   ACIA_KBD_DATA.w
+    tst.b   IKBD_OVERRUN_ADDR
+.ikbd_served:
+
     move.w  UFW_AUDIO_SLICE, d0
     addq.w  #1, d0
     and.w   #AUDIO_SLICES-1, d0

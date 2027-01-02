@@ -35,6 +35,13 @@
 // should be modified when adding new features to the application.
 
 int main() {
+  // SELECT held down while switching on goes straight to Booster. It is the way
+  // out of an app that hangs or cannot read its settings, so nothing may come
+  // before it.
+  if (select_heldAtStart()) {
+    reset_jump_to_booster();
+  }
+
   // Set the clock frequency. Keep in mind that if you are managing remote
   // commands you should overclock the CPU to >=225MHz
   set_sys_clock_khz(RP2040_CLOCK_FREQ_KHZ, true);
@@ -97,15 +104,8 @@ int main() {
 
 #endif
 
-  // Hardware escape hatch: if the cartridge SELECT button is held at
-  // power-on, jump straight to the Booster app before any global/app
-  // config or emulation runs. This guarantees the user can always reach
-  // the configurator, even if this app's config is wrong or it misbehaves.
+  // SELECT while the app runs: see select_poll().
   select_configure();
-  if (select_detectPush()) {
-    DPRINTF("SELECT held at power-on. Jump to Booster application\n");
-    reset_jump_to_booster();
-  }
 
   // Load the global configuration parameters
   int err = gconfig_init(CURRENT_APP_UUID_KEY);
