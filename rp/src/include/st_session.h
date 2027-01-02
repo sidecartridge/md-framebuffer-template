@@ -60,11 +60,11 @@ uint32_t st_session_hellos(void);
 void st_session_veto_boot(const char *reason);
 void st_session_allow_boot(void);
 
-/* Leaves the app for Booster, without a power cycle: saves BOOT_FEATURE =
- * BOOSTER in the global settings, asks the ST for a cold reset and restarts
- * the RP, whose main() then jumps to Booster. Never returns. The ST acts on
- * it only while userfw runs; from GEM, reset the ST by hand. It writes flash:
- * call it from the main loop, with no job running on core 1. */
+/* Leaves the app for Booster, without a power cycle: asks the ST for a cold
+ * reset, saves the app's own mode as its setup menu and jumps to Booster. It
+ * does not touch the global settings. Never returns. The ST acts on it only
+ * while userfw runs; from GEM, reset the ST by hand. It writes flash: call it
+ * from the main loop, with no job running on core 1. */
 void st_session_return_to_booster(void);
 
 #endif /* ST_SESSION_H */

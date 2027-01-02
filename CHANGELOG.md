@@ -26,6 +26,9 @@
   at, not only as many as there are defaults. One this firmware has no default for is still not
   kept, and a save drops it, as before.
 - A stored key is read within its bounds.
+- Leaving for Booster (`st_session_return_to_booster()`) no longer writes the global settings, which
+  are Booster's: it saves the app's own mode and jumps, as md-microfirmware-template does. Only the
+  factory reset, SELECT held for 10 seconds, still erases them. Not tried yet on a real machine.
 
 ### Tools
 

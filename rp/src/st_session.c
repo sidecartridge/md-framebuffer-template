@@ -5,12 +5,19 @@
 
 #include "st_session.h"
 
+#include "aconfig.h"
 #include "cart_shared.h"
 #include "constants.h"
 #include "debug.h"
-#include "gconfig.h"
+#include "pico/multicore.h"
 #include "pico/stdlib.h"
 #include "reset.h"
+#include "settings.h"
+
+/* As in md-microfirmware-template: how long the ST is shown CMD_RESET, and the
+ * app's own mode it comes back to, its setup menu. */
+#define SENTINEL_HOLD_MS 500
+#define APP_MODE_SETUP 255
 
 static uint8_t s_tos_hi;
 static uint8_t s_tos_lo;
@@ -92,19 +99,28 @@ void st_session_allow_boot(void) {
 }
 
 void st_session_return_to_booster(void) {
-  /* Not reset_jump_to_booster(): that belongs at the top of main(), before
-   * anything runs. Here the bus emulation, its DMA and core 1 are live, and
-   * Booster would inherit them and hang. After a restart, main()'s
-   * gconfig_init() finds another app in BOOT_FEATURE and takes the jump
-   * there. */
+  /* As md-microfirmware-template leaves (the end of its emul_start()). An app
+   * never writes the global settings: they are Booster's, and it makes itself
+   * the app to start when it runs. */
   DPRINTF("Returning to Booster\n");
-  settings_put_string(gconfig_getContext(), PARAM_BOOT_FEATURE, "BOOSTER");
-  settings_save(gconfig_getContext(), true);
   /* The ST polls the sentinel once per VBL, then waits a couple of seconds
-   * in its own RAM and cold-resets, by when Booster serves the cartridge. */
+   * in its own RAM and cold-resets, by when Booster serves the cartridge.
+   * Until the jump the DMA goes on answering it. */
   *((volatile uint32_t *)((uintptr_t)&__rom_in_ram_start__ +
                           CART_CMD_SENTINEL_OFFSET)) =
       cart_asM68kLong(CART_CMD_RESET);
-  sleep_ms(100); /* several VBLs: the ST must see it before the bus goes */
-  reset_device();
+  sleep_ms(SENTINEL_HOLD_MS);
+
+  settings_put_integer(aconfig_getContext(), ACONFIG_PARAM_MODE,
+                       APP_MODE_SETUP);
+  settings_save(aconfig_getContext(), true);
+
+  /* The one step that template does not need: it never starts core 1. Booster
+   * does, and its start-up, which resets the PIO and the DMA, does not reset
+   * core 1: left in fb_core1_loop it would take Booster's launch for a job,
+   * and Booster would wait for ever. That is from reading the code, not
+   * measured. md-oric noted a hang after a jump from its menu, but with core 1
+   * running and a jump that did not mask the interrupts yet. */
+  multicore_reset_core1();
+  reset_jump_to_booster();
 }
