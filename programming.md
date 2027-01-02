@@ -514,7 +514,7 @@ The global settings has to be initialized in the `main.c` file right after chang
   }
 ```
 
-Then, access the global settings using the `gconfig_getContext()` function to get the context of the settings and use it to read and write the settings, as usual.
+Then, access the global settings using the `gconfig_getContext()` function to get the context of the settings and use it to read them.
 
 ```c
   SettingsConfigEntry *appsFolder =
@@ -524,7 +524,7 @@ Then, access the global settings using the `gconfig_getContext()` function to ge
   }
 ```
 
-Writing to the global settings is not allowed from the microfirmware apps. Use the Booster app to modify the global settings. 
+Writing to the global settings is not allowed from the microfirmware apps. Use the Booster app to modify the global settings. The one exception is the factory reset, SELECT held for 10 seconds, which erases them.
 
 ##### network.c
 
