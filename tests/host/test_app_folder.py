@@ -9,7 +9,7 @@ import unittest
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 SOURCES = REPO / "rp" / "src"
-OWN = "/md-framebuffer-template"
+OWN = "/test-fb"
 
 
 @unittest.skipUnless(shutil.which("cmake"), "no cmake")

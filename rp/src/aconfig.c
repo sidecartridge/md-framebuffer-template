@@ -7,7 +7,7 @@
 // FOLDER is this app's own folder on the SD card: give your app a name that no
 // other app uses. The build stops if an app keeps this one (app_folder.cmake).
 static SettingsConfigEntry defaultEntries[] = {
-    {ACONFIG_PARAM_FOLDER, SETTINGS_TYPE_STRING, "/md-framebuffer-template"},
+    {ACONFIG_PARAM_FOLDER, SETTINGS_TYPE_STRING, "/test-fb"},
     {ACONFIG_PARAM_MODE, SETTINGS_TYPE_INT, "255"},  // 255: Menu mode
 };
 
