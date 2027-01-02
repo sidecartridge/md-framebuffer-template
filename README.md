@@ -57,14 +57,14 @@ the m68k side.
 
 ### Jumping to the Booster configurator
 
-**Hold the cartridge SELECT button while powering on** (or while resetting
-the Pico) to jump straight into the **Booster** app — the SidecarTridge
-configurator menu — *before* this app runs. `main.c` reads SELECT at boot
-and, if it's held, calls `reset_jump_to_booster()` immediately:
+**Hold SELECT, switch on, count to two, let go**: the device goes straight to
+the **Booster** app — the SidecarTridge configurator menu — *before* this app
+runs. Don't wait for Booster to appear: its screen may be late, and SELECT
+held for 10 seconds is the factory reset. The first lines of `main()`
+read SELECT and, if it's held, jump:
 
 ```c
-select_configure();
-if (select_detectPush()) {
+if (select_heldAtStart()) {
     reset_jump_to_booster();   // never returns
 }
 ```
@@ -121,6 +121,9 @@ headers. The games (`rp/src/game_*.c`) can stay or go.
   `target_link_libraries` unless you use the SIO interpolator.)
 - **`rp/src/emul.c`** — the main loop currently drives the demo
   dispatcher; replace that with your own init + render (see §4).
+- **`rp/src/aconfig.c`** — change the default of `ACONFIG_PARAM_FOLDER`, your
+  app's own folder on the SD card, to a name no other app uses. The build stops
+  if your repository still has the template's, `/test-fb`.
 - **`desc/app.json`** — set your app's `uuid` (must match the UUID you
   pass to `build.sh`) and name/description.
 
@@ -500,17 +503,24 @@ streamed audio, anything that won't fit in flash.
 `emul_start()` already does this (keep it; it's part of the boot block):
 
 ```c
-FATFS fsys;
-const char *folder = "/myapp";   // your app's working directory on the card
-if (sdcard_initFilesystem(&fsys, folder) != SDCARD_INIT_OK) {
+static FATFS fsys;
+SettingsConfigEntry *folder =    // "/myapp", your default in aconfig.c
+    settings_find_entry(aconfig_getContext(), ACONFIG_PARAM_FOLDER);
+if (sdcard_initFilesystem(&fsys, folder ? folder->value : "/") != SDCARD_INIT_OK) {
     // No card / unreadable. Decide: continue without SD, or treat as fatal.
 }
 ```
 
-`sdcard_initFilesystem()` mounts the card and creates `folder` if missing.
-In the stock template the folder name comes from per-app config
-(`ACONFIG_PARAM_FOLDER`, default `/test`) so it can be changed from Booster
-without recompiling — hard-code your own string if you prefer.
+`sdcard_initFilesystem()` mounts the card and creates the folder if missing.
+**Keep everything your app writes in that folder, and never in another app's.**
+Its name is the `FOLDER` setting. The template's default is `/test-fb`, where its
+demo menu looks for `DEMO.YMS`; your app changes it in `aconfig.c` (§2).
+A new default doesn't change the folder an installed app has stored, nor move
+any files.
+
+With the development UUID (`44444444-…`) the stored `FOLDER` is ignored and your
+default is always used: all the apps in development share one settings area, so
+the stored folder may be another app's.
 
 ### Then just use FatFs
 
@@ -616,6 +626,8 @@ addressing, and a dual-core band split via `fb_core1_dispatch()`.
 - **A constant both sides share** (a new block in the cartridge window, a new ROM3 signal) goes
   in `target/atarist/src/inc/sidecart_layout.s` and `rp/src/include/cart_shared.h`, with a row in
   `tests/host/test_layout.py`.
+- **In an emulated Atari**: EmuMD builds the firmware for your computer and runs it in Hatari, on an
+  ST, an STE and more, without a device: see `emu/README.md`.
 - **With a Raspberry Pi Debug Probe** on the RP's SWD and debug UART, `tools/dev/` builds, flashes
   and verifies from the host, captures the console, reads counters while the app runs, grabs the
   screen as a PNG and types on the ST's keyboard: see `tools/dev/README.md`.
@@ -627,6 +639,13 @@ addressing, and a dual-core band split via `fb_core1_dispatch()`.
 - `programming.md` — shared-region table + budget rules.
 - Official build/usage docs:
   <https://docs.sidecartridge.com/sidecartridge-multidevice/programming/>.
+
+## Credits
+
+[EmuMD](https://github.com/neilrackett/emumd), by [Neil Rackett](https://neilrackett.com/atarist),
+runs the firmware in EmuMD's fork of Hatari.
+
+Keep this credit in an app you make from this template.
 
 ## License
 

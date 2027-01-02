@@ -123,15 +123,15 @@ void emul_start() {
   audio_init();
 
   // SD card -- best-effort. Apps that need persistent storage can
-  // ignore the failure path or treat it as fatal. The folder name is
-  // taken from per-app config (ACONFIG_PARAM_FOLDER) so apps can be
-  // reconfigured from Booster without recompiling.
+  // ignore the failure path or treat it as fatal. The app keeps its files
+  // in a folder of its own, created here: the FOLDER setting, whose default
+  // is in aconfig.c.
   // Static, not on core 0's stack: the FATFS object is about 600 bytes and
   // f_mount keeps a pointer to it for as long as the card is used.
   static FATFS fsys;
   SettingsConfigEntry *folder =
       settings_find_entry(aconfig_getContext(), ACONFIG_PARAM_FOLDER);
-  const char *folderName = folder ? folder->value : "/test";
+  const char *folderName = folder ? folder->value : "/";
   if (sdcard_initFilesystem(&fsys, folderName) != SDCARD_INIT_OK) {
     DPRINTF("SD card unavailable. Continuing without SD.\n");
   }
