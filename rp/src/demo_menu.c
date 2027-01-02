@@ -9,6 +9,9 @@
  *   - MENU + ESC = exit to GEM (CMD_BOOT_GEM via cart sentinel).
  *   - ACTIVE + ESC = teardown current demo, return to MENU.
  *
+ * 'B' in the menu asks before it leaves for Booster: a modal window over
+ * the menu, which takes every key until it is answered.
+ *
  * The dispatcher opts out of ikbd.c's built-in ESC auto-exit during
  * init so it can own the key end-to-end.
  */
@@ -106,6 +109,7 @@ typedef enum {
 static demo_state_t s_state;
 static const demo_module_t *s_active;
 static int s_menu_sel; /* highlighted menu item (0..MENU_ITEM_COUNT-1) */
+static bool s_ask_booster; /* "Leave for Booster?" waits for its answer */
 
 #define MENU_ITEM_COUNT 8
 static const demo_module_t *const s_menu[MENU_ITEM_COUNT] = {
@@ -129,6 +133,8 @@ static const demo_module_t *const s_menu[MENU_ITEM_COUNT] = {
 #define IKBD_SC_RET 0x1Cu  /* Return = launch the highlighted item */
 #define IKBD_SC_UP  0x48u  /* move selection up */
 #define IKBD_SC_DOWN 0x50u /* move selection down */
+#define IKBD_SC_LEFT 0x4Bu
+#define IKBD_SC_RIGHT 0x4Du
 
 /* Beating logo palette: the silhouette ramp (idx 1..4) cycles through the
  * spectrum via three phase-shifted sines (classic plasma colour); idx 0
@@ -169,6 +175,34 @@ static void menu_beat_palette(uint32_t f) {
   s_menu_palette[14] = PALETTE_RGB(7, 4, 0);   /* selection highlight (amber) */
   s_menu_palette[15] = PALETTE_RGB(0, 0, 1);   /* dark backdrop */
   palette_set(s_menu_palette);
+}
+
+/* Every second pixel, as on a chessboard, so that the corners of a dotted
+ * border meet. */
+static void draw_dots(int x, int y, int w, int h, uint8_t color) {
+  for (int j = y; j < y + h; j++) {
+    for (int i = x + ((x + j + 1) & 1); i < x + w; i += 2) {
+      fb_fill_rect(i, j, 1, 1, color);
+    }
+  }
+}
+
+/* A modal window: drawn last, over the finished frame, while the keys go to
+ * its answer (demo_dispatcher_handle_key). It covers items 4 to 7 whole. */
+static void draw_ask_booster(void) {
+  const int w = 240, h = 48, x = (FB_CHUNKED_W - w) / 2, y = 78;
+  fb_fill_rect(x, y, w, h, 15);
+  draw_dots(x, y, w, 1, 0);
+  draw_dots(x, y + h - 1, w, 1, 0);
+  draw_dots(x, y, 1, h, 0);
+  draw_dots(x + w - 1, y, 1, h, 0);
+  font_align(FONT_ALIGN_CENTER);
+  font_set_color(0);
+  font_move(FB_CHUNKED_W / 2, y + 12);
+  font_print("Leave for Booster?");
+  font_set_color(14);
+  font_move(FB_CHUNKED_W / 2, y + 29);
+  font_print("Return: yes   Esc: no");
 }
 
 static void __not_in_flash_func(render_menu)(void) {
@@ -305,6 +339,8 @@ static void __not_in_flash_func(render_menu)(void) {
     font_print(" US");
   }
 
+  if (s_ask_booster) draw_ask_booster();
+
   uint32_t draw_us = time_us_32() - t0;
   fb_publish();
   s_prev_draw_us = draw_us;
@@ -319,8 +355,8 @@ static void exit_to_gem(void) {
   s_state = DEMO_STATE_EXITING;
 }
 
-/* 'B': a last frame that says what happens -- the ST shows it while it
- * waits for its cold reset -- then leave for Booster. */
+/* 'B', once confirmed: a last frame that says what happens -- the ST shows
+ * it while it waits for its cold reset -- then leave for Booster. */
 static void return_to_booster(void) {
   fb_fill_rect(0, 0, FB_CHUNKED_W, FB_CHUNKED_H, 15);
   font_set_font(&font8x8);
@@ -359,6 +395,7 @@ static void back_to_menu(void) {
     s_active->teardown();
   }
   s_active = NULL;
+  s_ask_booster = false;
   s_state = DEMO_STATE_MENU;
 }
 
@@ -391,6 +428,28 @@ void demo_dispatcher_handle_key(const ikbd_key_event_t *k) {
     return;
   }
 
+  /* The question takes every key until it is answered: Return leaves, ESC or
+   * a cursor key stays, any other key does nothing. */
+  if (s_ask_booster) {
+    switch (k->scancode) {
+      case IKBD_SC_RET:
+        DPRINTF("dispatcher: confirmed -> return to Booster\n");
+        return_to_booster();
+        break;
+      case IKBD_SC_ESC:
+      case IKBD_SC_UP:
+      case IKBD_SC_DOWN:
+      case IKBD_SC_LEFT:
+      case IKBD_SC_RIGHT:
+        DPRINTF("dispatcher: staying in the menu\n");
+        s_ask_booster = false;
+        break;
+      default:
+        break;
+    }
+    return;
+  }
+
   /* 'D' toggles the DRAW/C2P timing readout globally -- works in the
    * menu and inside any demo (no demo binds 'D'). */
   if (k->scancode == IKBD_SC_D) {
@@ -406,8 +465,8 @@ void demo_dispatcher_handle_key(const ikbd_key_event_t *k) {
         exit_to_gem();
         break;
       case IKBD_SC_B:
-        DPRINTF("dispatcher: B from menu -> return to Booster\n");
-        return_to_booster();
+        DPRINTF("dispatcher: B from menu -> leave for Booster?\n");
+        s_ask_booster = true;
         break;
       case IKBD_SC_UP:
         s_menu_sel = (s_menu_sel + MENU_ITEM_COUNT - 1) % MENU_ITEM_COUNT;

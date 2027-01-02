@@ -10,6 +10,9 @@
   with 16 colours. **It flickers, 25 times a second, which can cause seizures in people with
   photosensitive epilepsy:** the demo warns first and starts only when a key is pressed. For an ST or
   an STE; not tried on a TT or a Falcon.
+- `B` in the demo menu asks before it leaves for Booster: Return leaves, Esc or a cursor key goes back
+  to the menu. It is an example of a modal window for your own app (`draw_ask_booster()` and the
+  first lines of the key handler in `demo_menu.c`).
 - `docs/dual-field.md` says how to get a dual field palette for your own pictures with AGT's colour
   tool, and the new `tools/png_to_dualfield.py` turns them into a header.
 

@@ -8,8 +8,10 @@ void reset_device() {
   watchdog_reboot(0, 0, RESET_WATCHDOG_TIMEOUT);
   // 20 ms timeout, for example, then the chip will reset
   while (1) {
-    // Wait for the reset
+    // Wait for the reset (tight_loop_contents(): EmuMD stops the firmware's
+    // thread at a wait like it; on the RP it is nothing)
     DPRINTF("Waiting for the device to reset\n");
+    tight_loop_contents();
   }
   DPRINTF("You should never reach this point\n");
 }

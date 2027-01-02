@@ -16,6 +16,7 @@ app's own: replace its tests with yours, and keep emu.py as it is.
 - fields: in the dual field demo, every frame is one field in its own palette,
   also when a pair is late, after an ST reset and on the way back to the menu;
 - keys: keys typed while the app starts do not leave the keyboard dead;
+- booster: B in the menu asks first, and leaves only when Return says so;
 - cookies: a TOS with no cookie jar, and what an old program left in its place.
 """
 import os
@@ -80,6 +81,12 @@ SETSCREEN = bytes.fromhex("2f3900077fe82f3900077fe8")
 TOS_HERTZ = {"st": 60, "st-512k": 60, "ste": 60, "megaste": 60}  # US images
 
 ESC, KEY_5, KEY_8, SPACE, SHIFT = 0x01, 0x06, 0x09, 0x39, 0x2A
+KEY_B, RETURN, UP = 0x30, 0x1C, 0x48
+
+# The menu's "Leave for Booster?" window (draw_ask_booster in demo_menu.c).
+ASK_X, ASK_Y, ASK_W, ASK_H = 40, 78, 240, 48
+# What EmuMD logs when the firmware restarts with Booster as the app to boot.
+BOOSTER_NEXT = b"first run: the Booster's set-up"
 
 # The dual field (UFW_FIELD_* in userfw.s): all four pages and the DMA ring,
 # the entries of the two pairs, whether a pair is on screen, and the VBLs a
@@ -400,6 +407,68 @@ def key_arrives(emulator):
     return emulator.peek(*IKBD_COUNT) != before
 
 
+def asks(emulator, want):
+    """Waits until the window is in the framebuffer, or is not: its dotted
+    border, and nothing but the background between it and the text."""
+    for _ in range(20):
+        window = emulator.cartridge()
+        rows = framebuffer_rows(window, False)
+        white, ground = (rgb(words(window[PALETTE:PALETTE + 32])[i], False) for i in (0, 15))
+        def pixels(y):
+            return [rows[y][x * 3:x * 3 + 3] for x in range(ASK_X, ASK_X + ASK_W)]
+        dots = [white if (ASK_X + x + ASK_Y) % 2 else ground for x in range(ASK_W)]
+        inside = all(pixels(ASK_Y + y)[2:-2] == [ground] * (ASK_W - 4) for y in range(1, 10))
+        if (pixels(ASK_Y) == dots and inside) == want:
+            return True
+        time.sleep(0.2)
+    return False
+
+
+def menu_panel(emulator):
+    """The menu's list, which stands still while the picture behind it turns."""
+    rows = framebuffer_rows(emulator.cartridge(), False)
+    return [row[48 * 3:272 * 3] for row in rows[38:162]]
+
+
+def test_booster(emulator, report, machine, boot):
+    """B in the menu. Must fail: the menu that left for Booster at once."""
+    if not app_runs(emulator, report, boot):
+        return
+    log = os.path.join(emulator.work, "hatari.log")
+    starts = read(log).count(BOOSTER_NEXT)  # the blank flash of this run
+    report.add(asks(emulator, False), "the menu shows no question")
+    panel = menu_panel(emulator)
+    emulator.send("hatari-event keydown 0x%02x" % SHIFT)
+    emulator.send("hatari-event keydown 0x%02x" % KEY_B)
+    if not report.add(asks(emulator, True), "B asks"):
+        return
+    time.sleep(1)
+    report.add(asks(emulator, True), "B and another key held down answer nothing")
+    for key in (KEY_B, SHIFT):
+        emulator.send("hatari-event keyup 0x%02x" % key)
+    time.sleep(0.5)
+    report.add(asks(emulator, True), "nor do they when they are let go")
+    report.look.append(emulator.screenshot("ask"))
+    press(emulator, KEY_5)
+    time.sleep(1)
+    report.add(asks(emulator, True), "another key leaves the question there")
+    for name, key in (("Esc", ESC), ("a cursor key", UP)):
+        press(emulator, key)
+        report.add(asks(emulator, False), name + " goes back to the menu")
+        report.add(menu_panel(emulator) == panel, "the menu is whole, on the same line")
+        report.add(emulator.alive(LAST_FRAME), "the menu goes on")
+        press(emulator, KEY_B)
+        report.add(asks(emulator, True), "B asks again")
+    report.add(read(log).count(BOOSTER_NEXT) == starts, "nothing has left for Booster yet")
+    press(emulator, RETURN)
+    end = time.time() + boot
+    while time.time() < end and read(log).count(BOOSTER_NEXT) == starts:
+        time.sleep(0.5)
+    report.add(read(log).count(BOOSTER_NEXT) == starts + 1, "Return leaves for Booster")
+    time.sleep(3)  # the ST waits before its cold reset
+    app_runs(emulator, report, boot)  # again: EmuMD has no Booster, and starts the app
+
+
 def test_cookies(emulator, report, machine, boot):
     """An address an earlier program left in COOKIES: the app must start, on an
     ST, whatever it points to. Must fail: before userfw checked TOS's version,
@@ -430,7 +499,7 @@ def test_cookies(emulator, report, machine, boot):
 
 
 TESTS = {"picture": test_picture, "fields": test_fields, "leave": test_leave, "keys": test_keys,
-         "cookies": test_cookies}
+         "booster": test_booster, "cookies": test_cookies}
 
 
 if __name__ == "__main__":
