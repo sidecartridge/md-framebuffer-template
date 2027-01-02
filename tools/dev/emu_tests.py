@@ -18,9 +18,11 @@ app's own: replace its tests with yours, and keep emu.py as it is.
 - keys: keys typed while the app starts do not leave the keyboard dead;
 - booster: B in the menu asks first, leaves only when Return says so, and leaves
   Booster's global settings as they were, byte by byte;
-- cookies: a TOS with no cookie jar, and what an old program left in its place.
+- cookies: a TOS with no cookie jar, and what an old program left in its place;
+- folder: the app uses its own folder on the card, whatever another one stored.
 """
 import os
+import struct
 import sys
 import time
 
@@ -28,7 +30,7 @@ import time
 os.environ.setdefault("EMUMD_CACHE", os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "builds", "emumd-cache"))
 
-from emu import MACHINES, find_pixels, main, read_png
+from emu import MACHINES, Emulator, find_pixels, main, read_png
 
 DEFAULT_MACHINES = ["st", "st-512k", "ste", "megaste"]
 
@@ -105,6 +107,12 @@ FLICKER_LIMIT = 64  # of 255: brightness between the two fields of a pixel
 # TOS has a cookie jar from 1.06 up; an older one leaves COOKIES as it finds it.
 COOKIES, OLD_JAR = 0x5A0, 0x40000
 MACHINE = (0x77F80, 2)  # UFW_MACHINE: what userfw told the RP, 0 for an ST
+
+# The app's folder (aconfig.c's default), and another app's. EmuMD gives the app
+# the first settings sector (CONFIG_FLASH in memmap_rp.ld); the number is
+# ACONFIG_MAGIC_NUMBER and ACONFIG_VERSION_NUMBER in aconfig.h.
+OWN_FOLDER, OTHER_FOLDER = "md-framebuffer-template", b"emutest"
+FLASH_SIZE, APP_SETTINGS, SETTINGS_MAGIC = 2 << 20, 0x1E0000, 0x1234 << 16 | 1
 
 
 def words(data):
@@ -522,8 +530,53 @@ def test_cookies(emulator, report, machine, boot):
             return
 
 
+class WithFlash(Emulator):
+    """An emulator that starts with this flash. Emulator names its file, in a
+    folder it has just emptied, before it starts Hatari."""
+    def __init__(self, machine, work, contents):
+        self.contents = contents
+        super().__init__(machine, work)
+
+    def __setattr__(self, name, value):
+        super().__setattr__(name, value)
+        if name == "flash":
+            with open(value, "wb") as handle:
+                handle.write(self.contents)
+
+
+def test_folder(emulator, report, machine, boot):
+    """Apps in development share the UUID and the settings: one that starts with
+    another app's folder stored must use its own. Must fail: aconfig.c without
+    the call to forceDevFolder()."""
+    def card(emulator):
+        return os.listdir(os.path.join(emulator.work, "sd"))
+
+    if not app_runs(emulator, report, boot):
+        return
+    report.add(card(emulator) == [OWN_FOLDER], "it makes its own folder on the card",
+               " ".join(card(emulator)))
+    emulator.send("hatari-shortcut coldreset")  # EmuMD writes its flash file
+    flash = bytearray(read(emulator.result(emulator.flash, FLASH_SIZE)))
+    settings = b"".join(struct.pack("30sB96s", *entry) for entry in (
+        (b"MAGICVERSION", 0, b"%d" % SETTINGS_MAGIC), (b"FOLDER", 1, b"/" + OTHER_FOLDER),
+        (b"MODE", 0, b"254")))  # after FOLDER, and not the default
+    flash[APP_SETTINGS:APP_SETTINGS + len(settings) + 1] = settings + b"\0"
+    other = WithFlash(machine, emulator.work + "-stored", flash)
+    try:
+        if app_runs(other, report, boot):
+            log = read(os.path.join(other.work, "hatari.log"))
+            report.add(b"MODE (INT): 254" in log,
+                       "it starts with another app's settings", "or this proves nothing")
+            report.add(card(other) == [OWN_FOLDER], "and makes its own folder, not the other's",
+                       " ".join(card(other)))
+            report.add(b"'/%s/DEMO.YMS'" % OWN_FOLDER.encode() in log,
+                       "it looks for its music there")
+    finally:
+        other.close()
+
+
 TESTS = {"picture": test_picture, "fields": test_fields, "leave": test_leave, "keys": test_keys,
-         "booster": test_booster, "cookies": test_cookies}
+         "booster": test_booster, "cookies": test_cookies, "folder": test_folder}
 
 
 if __name__ == "__main__":
