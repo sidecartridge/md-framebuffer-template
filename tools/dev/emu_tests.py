@@ -14,9 +14,9 @@ app's own: replace its tests with yours, and keep emu.py as it is.
 - leave: 50 Hz while the app runs, and on the way out to GEM TOS's vectors,
   palette, screen and frequency as they were, with the ST still running;
 - video: a TT or a Falcon gets back the mode and the colours it started in, and
-  one with a mono monitor goes to GEM;
+  any machine with a mono monitor goes to GEM;
 - sound: the DMA chip plays where there is one, the YM elsewhere, and a TT's
-  speaker is off meanwhile;
+  speaker is off meanwhile; and the blitter copies on an STE or a Mega STE only;
 - keys: keys typed while the app starts do not leave the keyboard dead;
 - cookies: a TOS with no cookie jar, and what an old program left in its place.
 """
@@ -29,19 +29,22 @@ import time
 os.environ.setdefault("EMUMD_CACHE", os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "builds", "emumd-cache"))
 
-from emu import FALCON_MODES, MACHINES, find_pixels, main, read_png
+from emu import FALCON_MODES, FRCLOCK, MACHINES, find_pixels, main, read_png
 
 # The screens a TT or a Falcon may start in: userfw changes the mode, or refuses it.
 for name, base, monitor, mode in (
         ("tt-mono", "tt", "mono", None),
         ("falcon-rgb", "falcon", "rgb", 0x012A),       # 640x400 in 16 colours
         ("falcon-true-colour", "falcon", "vga", 0x0114),
+        ("falcon-st-medium", "falcon", "vga", 0x0199),
+        ("falcon-st-high", "falcon", "vga", 0x0098),
         ("falcon-mono", "falcon", "mono", None)):
     MACHINES[name] = MACHINES[base][:4] + (MACHINES[base][4] + ["--monitor", monitor],)
     if mode:
         FALCON_MODES[name] = mode
-DEFAULT_MACHINES = ["st", "st-512k", "ste", "megaste", "tt", "tt-mono", "falcon", "falcon-rgb",
-                    "falcon-true-colour", "falcon-mono"]
+DEFAULT_MACHINES = ["st", "st-512k", "st-mono", "ste", "megaste", "tt", "tt-mono", "falcon",
+                    "falcon-rgb", "falcon-true-colour", "falcon-st-medium", "falcon-st-high",
+                    "falcon-mono"]
 
 PORT = []  # the sources are written for both: see emu/README.md
 
@@ -104,6 +107,7 @@ VIDEO = {  # what a mode is, and on which machines
     "the Falcon's video control": (0xFF82C0, 4, "falcon"),
     "the Falcon's colours": (0xFF9800, 1024, "falcon")}
 AUDIO_DMA, DMA_FRONT = (0x77F82, 2), (0x77F84, 2)  # UFW_AUDIO_DMA, UFW_DMA_FRONT
+BLITTER_SOURCE = 0xFF8A24  # where the blitter reads next
 SPEAKER_OFF = 0x40  # the YM's port A, on a TT
 
 ESC, KEY_5, SHIFT = 0x01, 0x06, 0x2A
@@ -253,17 +257,22 @@ def video_when(emulator, machine, code, name):
 
 def test_video(emulator, report, machine, boot):
     """A TT's or a Falcon's own mode, from before main.s changes it to userfw's
-    last call. Must fail: a userfw that leaves the mode at ST low."""
-    if not machine.startswith(("tt", "falcon")):
-        print("  no check: not a TT or a Falcon")
-        return
+    last call; and no app on a mono monitor. Must fail: a userfw that leaves the
+    mode at ST low, and a main.s that does not look at the monitor."""
     if mono(machine):
+        time.sleep(5)  # the emulator's cartridge is there by then
+        first = emulator.peek_when(emulator.long(0xFA0008) & 0xFFFFFF, *LAST_FRAME)
         seen = emulator.peek_when(USERFW, *LAST_FRAME)
         emulator.send("hatari-shortcut warmreset")
-        time.sleep(40)
-        report.add(not os.path.exists(seen), "userfw does not start on a mono monitor")
+        emulator.result(first, LAST_FRAME[1], boot)  # Stopped if it never runs
+        report.add(True, "the cartridge's code runs")
+        emulated_sleep(emulator, 5)  # userfw starts at once, when it does
+        report.add(not os.path.exists(seen), "and userfw does not start on a mono monitor")
         report.add(emulator.alive(), "the ST is running")
         report.look.append(emulator.screenshot("mono"))
+        return
+    if not machine.startswith(("tt", "falcon")):
+        print("  no check: not a TT or a Falcon")
         return
     if not app_runs(emulator, report, boot):
         return
@@ -284,9 +293,19 @@ def test_video(emulator, report, machine, boot):
                    "%d words differ, the first at %d: %s, was %s" % (
                        len(wrong), wrong[0], after[what][wrong[0]:wrong[0] + 2].hex(),
                        value[wrong[0]:wrong[0] + 2].hex()))
-    time.sleep(20)
+    emulated_sleep(emulator, 20)
+    emulator.type(" ")  # TOS 3 and 4 wait for the hard disk, until a key
+    emulated_sleep(emulator, 40)  # and then look for other drives
     report.add(emulator.alive(), "the ST is running")
     report.look.append(emulator.screenshot("gem"))
+
+
+def emulated_sleep(emulator, seconds):
+    """Waits for seconds of the emulated machine, by TOS's frame counter: a busy
+    computer can take far longer. Ends when the counter stops."""
+    end = emulator.long(FRCLOCK) + seconds * 60
+    while emulator.long(FRCLOCK) < end and emulator.alive():
+        time.sleep(0.5)
 
 
 def port_a(emulator, mark, timeout=20):
@@ -305,7 +324,8 @@ def port_a(emulator, mark, timeout=20):
 
 
 def test_sound(emulator, report, machine, boot):
-    """Which output plays. Must fail: a TT before the _SND cookie chose it."""
+    """Which output plays, and who copies the picture. Must fail: a TT before the
+    _SND cookie chose the output, and a Falcon whose blitter copies."""
     if mono(machine):
         print("  no check: the app does not run on a mono monitor")
         return
@@ -314,6 +334,10 @@ def test_sound(emulator, report, machine, boot):
     dma = int.from_bytes(emulator.peek(*AUDIO_DMA), "big") != 0
     want = MACHINES[machine][2] >> 16 >= 1
     report.add(dma == want, "the %s plays" % ("DMA chip" if want else "YM"))
+    source = emulator.long(BLITTER_SOURCE)  # in the cartridge: userfw put it there
+    blitter = MACHINES[machine][2] >> 16 == 1
+    report.add((FRAMEBUFFER <= source - 0xFA0000 <= 0x10000) == blitter,
+               "the %s copies the picture" % ("blitter" if blitter else "CPU"), "$%08X" % source)
     if want:
         fronts = {emulator.peek(*DMA_FRONT) for _ in range(5)}
         report.add(len(fronts) > 1, "the ST follows the chip round its ring",

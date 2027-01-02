@@ -1282,6 +1282,7 @@ userfw:
     beq.s   .reset_sound
     clr.b   DMA_SND_CTRL.w                ; nothing plays from a ring TOS reuses
 .reset_sound:
+    ; Nothing ran at UFW_RESET_STUB before: no 68030 cache to clear (as main.s).
     lea     userfw_reset_stub(pc), a1
     lea     UFW_RESET_STUB, a2
     moveq   #((userfw_reset_stub_end - userfw_reset_stub) / 2) - 1, d0

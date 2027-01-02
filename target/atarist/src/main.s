@@ -204,6 +204,9 @@ pre_auto:
 	lea SCREEN_SIZE(a2), a2		; Move to the work area just after the screen memory
 	move.l a2, a3				; Save the relocation destination address in A3
 	; Copy the code out of the ROM to avoid unstable behavior
+	; (No cache to clear on a 68030: nothing ran at this address before, and
+	; after a warm reset it holds the same code. Code copied over other code
+	; that has run needs its instruction cache cleared first.)
     ; In longs, rounded up: a size that is not a whole number of longs would
     ; leave its last word behind.
     move.l #end_rom_code - start_rom_code + 3, d6

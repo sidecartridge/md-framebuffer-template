@@ -28,7 +28,7 @@
   runs, and gets its mode and its colours back on the way out to GEM. With a mono monitor the app
   still returns to GEM with a message, as on an ST: it cannot show low res.
 - Their screens keep their own frequency, about 60 Hz on VGA: what an app moves once a frame moves
-  a fifth faster than on an ST. The sound keeps its pitch.
+  a fifth faster than on an ST. The sound does not follow the frame rate.
 - The DMA sound chip plays on every machine that has one, as its `_SND` cookie reports: a TT
   and a Falcon as well as an STE and a Mega STE. Before, a TT played through the YM. The ST reports
   the chip to the RP with its other features (`CART_ST_FEATURE_DMA_SOUND`, `st_session_features()`).
