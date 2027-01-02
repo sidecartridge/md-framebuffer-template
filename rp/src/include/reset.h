@@ -36,8 +36,8 @@ static inline void reset_jump_to_booster(void) {
   // The jump does not quieten our interrupts, and from the instruction that
   // writes VTOR onwards they vector through Booster's table, into handlers it
   // has not installed yet: the core locks up and Booster never runs. At the
-  // jump this app has the SDK's alarm IRQ and the Wi-Fi chip's host-wake GPIO
-  // IRQ enabled, and the latter fires whenever a packet arrives. Booster's
+  // jump the SDK's alarm IRQ may be enabled and, in an app that uses Wi-Fi, the
+  // chip's host-wake GPIO IRQ, which fires whenever a packet arrives. Booster's
   // start-up resets the peripherals, but not the NVIC in the core: mask and
   // clear every interrupt here, and Booster enables what it needs itself.
   irq_set_mask_enabled(0xFFFFFFFFu, false);
