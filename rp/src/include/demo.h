@@ -71,7 +71,7 @@ void demo_dispatcher_restart(void);
 void demo_dispatcher_handle_key(const ikbd_key_event_t *k);
 void demo_dispatcher_render_frame(void);
 
-/* The menu's music: DEMO.YMS from the SD card, else the built-in jingle.
+/* The menu's music: DEMO.YMS from the app's folder, else the built-in jingle.
  * Started by demo_dispatcher_init(); a demo that plays its own sound calls
  * it again when it leaves. */
 void demo_menu_music(void);

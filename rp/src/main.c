@@ -35,6 +35,13 @@
 // should be modified when adding new features to the application.
 
 int main() {
+  // SELECT held down while switching on goes straight to Booster. It is the way
+  // out of an app that hangs or cannot read its settings, so nothing may come
+  // before it.
+  if (select_heldAtStart()) {
+    reset_jump_to_booster();
+  }
+
   // Set the clock frequency. Keep in mind that if you are managing remote
   // commands you should overclock the CPU to >=225MHz
   set_sys_clock_khz(RP2040_CLOCK_FREQ_KHZ, true);
@@ -69,43 +76,36 @@ int main() {
   DPRINTF("PICO_FLASH_SIZE_BYTES: %i\n", PICO_FLASH_SIZE_BYTES);
 
   // Show information about the flash memory layout
-  unsigned int flashLength = (unsigned int)&_booster_app_flash_start -
-                             (unsigned int)&__flash_binary_start;
-  unsigned int boosterFlashLength = (unsigned int)&_config_flash_start -
-                                    (unsigned int)&_booster_app_flash_start;
-  unsigned int configFlashLength = (unsigned int)&_global_lookup_flash_start -
-                                   (unsigned int)&_config_flash_start;
+  unsigned int flashLength = (unsigned int)(uintptr_t)&_booster_app_flash_start -
+                             (unsigned int)(uintptr_t)&__flash_binary_start;
+  unsigned int boosterFlashLength = (unsigned int)(uintptr_t)&_config_flash_start -
+                                    (unsigned int)(uintptr_t)&_booster_app_flash_start;
+  unsigned int configFlashLength = (unsigned int)(uintptr_t)&_global_lookup_flash_start -
+                                   (unsigned int)(uintptr_t)&_config_flash_start;
   unsigned int globalLookupFlashLength = FLASH_SECTOR_SIZE;
   unsigned int globalConfigFlashLength = FLASH_SECTOR_SIZE;
   unsigned int romInRamLength = ROM_SIZE_BYTES * ROM_BANKS;
   unsigned int romTempLength = ROM_SIZE_BYTES * ROM_BANKS;
 
   DPRINTF("Flash start: 0x%X, length: %u bytes\n",
-          (unsigned int)&__flash_binary_start, flashLength);
+          (unsigned int)(uintptr_t)&__flash_binary_start, flashLength);
   DPRINTF("ROM Temp start: 0x%X, length: %u bytes\n",
-          (unsigned int)&_rom_temp_start, romTempLength);
+          (unsigned int)(uintptr_t)&_rom_temp_start, romTempLength);
   DPRINTF("Booster Flash start: 0x%X, length: %u bytes\n",
-          (unsigned int)&_booster_app_flash_start, boosterFlashLength);
+          (unsigned int)(uintptr_t)&_booster_app_flash_start, boosterFlashLength);
   DPRINTF("Config Flash start: 0x%X, length: %u bytes\n",
-          (unsigned int)&_config_flash_start, configFlashLength);
+          (unsigned int)(uintptr_t)&_config_flash_start, configFlashLength);
   DPRINTF("Global Lookup Flash start: 0x%X, length: %u bytes\n",
-          (unsigned int)&_global_lookup_flash_start, globalLookupFlashLength);
+          (unsigned int)(uintptr_t)&_global_lookup_flash_start, globalLookupFlashLength);
   DPRINTF("Global Config Flash start: 0x%X, length: %u bytes\n",
-          (unsigned int)&_global_config_flash_start, globalConfigFlashLength);
+          (unsigned int)(uintptr_t)&_global_config_flash_start, globalConfigFlashLength);
   DPRINTF("ROM in RAM start: 0x%X, length: %u bytes\n",
-          (unsigned int)&__rom_in_ram_start__, romInRamLength);
+          (unsigned int)(uintptr_t)&__rom_in_ram_start__, romInRamLength);
 
 #endif
 
-  // Hardware escape hatch: if the cartridge SELECT button is held at
-  // power-on, jump straight to the Booster app before any global/app
-  // config or emulation runs. This guarantees the user can always reach
-  // the configurator, even if this app's config is wrong or it misbehaves.
+  // SELECT while the app runs: see select_poll().
   select_configure();
-  if (select_detectPush()) {
-    DPRINTF("SELECT held at power-on. Jump to Booster application\n");
-    reset_jump_to_booster();
-  }
 
   // Load the global configuration parameters
   int err = gconfig_init(CURRENT_APP_UUID_KEY);

@@ -4,13 +4,6 @@ set -euo pipefail
 # Down to main path
 cd ..
 
-# Clear stale git submodule index locks left behind by interrupted prior
-# runs ("set -e" + git fatals + nested submodules occasionally leave
-# .git/modules/*/index.lock around, which blocks every subsequent
-# `git submodule update`). Safe to do unconditionally because we're not
-# running any concurrent git operations.
-find .git -name "index.lock" -delete 2>/dev/null || true
-
 # Install SDK needed for building
 git submodule init
 git submodule update --init --recursive

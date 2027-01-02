@@ -4,13 +4,15 @@
   "description": "Microfirmware Application Template for Atari ST",
   "image": "https://placehold.co/256x256/png",
   "tags": [
-    "Sample",
+    "Sample"
   ],
   "devices": [
     "ST",
     "STE",
     "MegaST",
-    "MegaSTE"
+    "MegaSTE",
+    "TT",
+    "Falcon"
   ],
   "binary": "https://atarist.sidecartridge.com/<APP_UUID>-<APP_VERSION>.uf2",
   "md5": "<BINARY_MD5_HASH>",

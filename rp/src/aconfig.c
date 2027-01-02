@@ -1,12 +1,13 @@
 #include "include/aconfig.h"
 
 // We don't have any variables because this is the placeholder app
-// Never remove an entry from this table, and add new ones only at the end. The
-// loader reads only as many stored entries as there are defaults, so one
-// default fewer silently drops the last setting a user saved. To retire a
-// setting, leave its entry here and stop reading it.
+// Never remove an entry from this table: a stored setting with no default here
+// is not kept, and the next save drops it. To retire a setting, leave its
+// entry here and stop reading it.
+// FOLDER is this app's own folder on the SD card: give your app a name that no
+// other app uses. The build stops if an app keeps this one (app_folder.cmake).
 static SettingsConfigEntry defaultEntries[] = {
-    {ACONFIG_PARAM_FOLDER, SETTINGS_TYPE_STRING, "/test"},
+    {ACONFIG_PARAM_FOLDER, SETTINGS_TYPE_STRING, "/test-fb"},
     {ACONFIG_PARAM_MODE, SETTINGS_TYPE_INT, "255"},  // 255: Menu mode
 };
 
@@ -71,6 +72,22 @@ static int isValidUuid4(const char *uuid) {
   return 1;
 }
 
+// Apps in development share one settings sector, so the stored folder may be
+// another app's. With the development UUID, always use this app's default. Only
+// in RAM: nothing is written unless the settings are saved.
+static void forceDevFolder(const char *currentAppId) {
+  if (strncmp(currentAppId, ACONFIG_DEV_UUID, UUID_SIZE) != 0) {
+    return;
+  }
+  for (size_t i = 0; i < sizeof(defaultEntries) / sizeof(defaultEntries[0]);
+       i++) {
+    if (strcmp(defaultEntries[i].key, ACONFIG_PARAM_FOLDER) == 0) {
+      settings_put_string(&gSettingsCtx, ACONFIG_PARAM_FOLDER,
+                          defaultEntries[i].value);
+    }
+  }
+}
+
 int aconfig_init(const char *currentAppId) {
   DPRINTF("Finding the configuration flash address for the current app\n");
 
@@ -87,7 +104,7 @@ int aconfig_init(const char *currentAppId) {
   //      next 2 bytes  => sector index
   //    Stop on zero-filled UUID or invalid data or out-of-bounds.
   uint8_t *ptr = lookupStart;
-  uint32_t flashAddress = 0;  // Will remain 0 if we don't find a match
+  uintptr_t flashAddress = 0;  // Will remain 0 if we don't find a match
 
   while ((size_t)(ptr - lookupStart) + ACONFIG_LOOKUP_ENTRY_SIZE <= lookupLen) {
     DPRINTF("Lookup entry at %X is %s\n", ptr, (const char *)ptr);
@@ -113,7 +130,7 @@ int aconfig_init(const char *currentAppId) {
 
       // Convert sector number to actual flash address
       flashAddress =
-          (uint32_t)&_config_flash_start + (sector * FLASH_SECTOR_SIZE);
+          (uintptr_t)&_config_flash_start + (sector * FLASH_SECTOR_SIZE);
       DPRINTF("Configuration flash address found sector:%u addr: 0x%X\n",
               sector, flashAddress);
       break;
@@ -140,6 +157,8 @@ int aconfig_init(const char *currentAppId) {
     DPRINTF("Error initializing app settings.\n");
     return ACONFIG_INIT_ERROR;
   }
+
+  forceDevFolder(currentAppId);
 
   DPRINTF("Settings app loaded.\n");
 

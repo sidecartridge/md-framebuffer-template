@@ -35,6 +35,10 @@ FBDRV_ADDR		equ (ROM4_ADDR + $2000)				; $FA2000 (MOVEM loop cart->ST screen cop
 ; native 4bpp copy replaced it; nothing references this constant.
 MONO_UI_BUFFER_SIZE	equ 8000
 
+REZ_FALCON			equ 3		; Setscreen's resolution for a Falcon mode
+REZ_TT_HIGH			equ 6		; TT, 1280x960 mono
+MCH_TT				equ 2		; the high word of a TT's _MCH cookie
+MCH_FALCON			equ 3		; and of a Falcon's
 SCREEN_SIZE			equ (-4096)	; Use the memory before the screen memory to store the copied code
 PRE_RESET_WAIT		equ $FFFFF
 
@@ -42,8 +46,6 @@ PRE_RESET_WAIT		equ $FFFFF
 ; display memory. This is useful to reduce the memory usage in the rp2040
 ; When not using the framebuffer, the endianness swap must be done in the atari ST
 DISPLAY_BYPASS_FRAMEBUFFER 	equ 1
-
-_conterm			equ $484	; Conterm device number
 
 
 ; Constants needed for the commands
@@ -63,8 +65,8 @@ APP_TERMINAL_START   		equ $0 ; Start terminal command
 APP_TERMINAL_KEYSTROKE 		equ $1 ; Keystroke command
 
 _dskbufp                equ $4c6                            ; Address of the disk buffer pointer
-; _p_cookies ($5a0) lives in inc/sidecart_functions.s (also used by
-; that file's detect_hw).
+; _p_cookies ($5a0) lives in inc/sidecart_macros.s (find_cookie; also used
+; by inc/sidecart_functions.s's detect_hw).
 
 
 	include inc/sidecart_macros.s
@@ -86,6 +88,18 @@ get_rez				macro
 					move.w #4,-(sp)
 					trap #14
 					addq.l #2,sp
+					endm
+
+; XBIOS Setscreen: the resolution in the high word of \1 and, for a Falcon's
+; own modes (REZ_FALCON), the mode in the low word; the screen stays in place.
+set_rez				macro
+					move.l \1, -(sp)
+					moveq #-1, d0
+					move.l d0, -(sp)
+					move.l d0, -(sp)
+					move.w #5, -(sp)
+					trap #14
+					lea 14(sp), sp
 					endm
 
 ; XBIOS Get Screen Base
@@ -190,7 +204,12 @@ pre_auto:
 	lea SCREEN_SIZE(a2), a2		; Move to the work area just after the screen memory
 	move.l a2, a3				; Save the relocation destination address in A3
 	; Copy the code out of the ROM to avoid unstable behavior
-    move.l #end_rom_code - start_rom_code, d6
+	; (No cache to clear on a 68030: nothing ran at this address before, and
+	; after a warm reset it holds the same code. Code copied over other code
+	; that has run needs its instruction cache cleared first.)
+    ; In longs, rounded up: a size that is not a whole number of longs would
+    ; leave its last word behind.
+    move.l #end_rom_code - start_rom_code + 3, d6
     lea start_rom_code, a1    ; a1 points to the start of the code in ROM
     lsr.w #2, d6
     subq #1, d6
@@ -203,15 +222,53 @@ start_rom_code:
 ; We assume the screen memory address is in D0 after the get_screen_base call
 	move.l d0, a6				; Save the screen memory address in A6
 
-; Enable bconin to return shift key status
-	or.b #%1000, _conterm.w
+; The RP refused to start the app: print its reason and return to GEM, as for
+; high resolution.
+	tst.w BOOT_STATUS_ADDR
+	bne .boot_vetoed
 
-; Get the resolution of the screen. High-res (640x400 mono) is not
-; supported by the framebuffer template; bail to GEM with a message
-; mirroring md-sprites-demo's lowres_only branch.
+; Get the resolution of the screen. A TT and a Falcon start in modes of their
+; own, whose layout is not the framebuffer's: with a colour monitor they go to
+; ST low while the app runs. A5 tells userfw what to put back on its way out
+; (UFW_TOS_MODE): this code cannot, as on an ST with 512 KB its copy in RAM is
+; inside screen page A. High-res (640x400 mono) is not supported by the
+; framebuffer template, and a mono monitor cannot show ST low: bail to GEM with
+; a message mirroring md-sprites-demo's lowres_only branch.
+	move.w #-1, a5				; nothing to put back
+	moveq #0, d3				; the high word of _MCH; 0, an ST, without one
+	find_cookie '_MCH', d0, .machine_known
+	move.w (a0), d3
+.machine_known:
+	cmp.w #MCH_FALCON, d3
+	beq.s .falcon
 	get_rez
 	cmp.w #2, d0
 	beq .highres_unsupported
+	cmp.w #MCH_TT, d3
+	bne.s .lowres				; an ST or an STE: as it is
+	cmp.w #REZ_TT_HIGH, d0
+	beq .highres_unsupported
+	swap d0						; the TT's resolution to put back
+	clr.w d0
+	tst.l d0
+	beq.s .lowres
+	bra.s .to_low
+.falcon:
+	move.w #89, -(sp)			; XBIOS Montype: 0, an ST's mono monitor
+	trap #14
+	addq.l #2, sp
+	tst.w d0
+	beq .highres_unsupported
+	move.l #$0058FFFF, -(sp)	; XBIOS VsetMode(-1): the mode. Getrez tells
+	trap #14					; only an ST's: a Falcon's own may read as high
+	addq.l #4, sp
+	swap d0
+	move.w #REZ_FALCON, d0
+	swap d0
+.to_low:
+	move.l d0, a5
+	set_rez #0
+.lowres:
 
 ; The old mono boot-UI loop (.print_loop_low, which read the
 ; first 8 KB of the cartridge framebuffer and expanded it 1bpp -> 4bpp
@@ -221,10 +278,6 @@ start_rom_code:
 ; a 4bpp image landed on ST rows 0, 4, 8, 12, 16). Boot straight into
 ; the user firmware: userfw owns the VBL loop and runs the FBDRV_INLINE
 ; copy, which copies the cart FB to ST screen verbatim with the correct 4bpp planar interpretation.
-; Unless the RP refused to start the app: then print its reason and return
-; to GEM, as for high resolution.
-	tst.w BOOT_STATUS_ADDR
-	bne.s .boot_vetoed
 	jmp USERFW
 
 .boot_vetoed:

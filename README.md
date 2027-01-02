@@ -23,8 +23,9 @@ at 50 Hz.** No m68k assembly, no bus timing, no double-buffering to manage.
   framework does the chunked → Atari ST planar conversion for you.
 - **~1 ms per VBL** for that chunky→planar conversion (split across both
   cores), so it barely eats into your frame budget.
-- **Sampled sound**: 8-bit at 12.5 kHz through the DMA sound chip on an
-  STE or a Mega STE, ~6 kHz 6-bit out the YM2149 elsewhere — the same
+- **Sampled sound**: 8-bit at 12.5 kHz through the DMA sound chip where
+  the machine has one (an STE, a Mega STE, a TT, a Falcon), ~6 kHz 6-bit
+  out the YM2149 elsewhere — the same
   asset plays on both. Or trade frames for sound: the **25 fps profile**
   plays 25 kHz and ~22 kHz (see "Two profiles" in §5).
 - **Atari ST keyboard, mouse and joysticks handled on the RP2040** —
@@ -57,14 +58,14 @@ the m68k side.
 
 ### Jumping to the Booster configurator
 
-**Hold the cartridge SELECT button while powering on** (or while resetting
-the Pico) to jump straight into the **Booster** app — the SidecarTridge
-configurator menu — *before* this app runs. `main.c` reads SELECT at boot
-and, if it's held, calls `reset_jump_to_booster()` immediately:
+**Hold SELECT, switch on, count to two, let go**: the device goes straight to
+the **Booster** app — the SidecarTridge configurator menu — *before* this app
+runs. Don't wait for Booster to appear: its screen may be late, and SELECT
+held for 10 seconds is the factory reset. The first lines of `main()`
+read SELECT and, if it's held, jump:
 
 ```c
-select_configure();
-if (select_detectPush()) {
+if (select_heldAtStart()) {
     reset_jump_to_booster();   // never returns
 }
 ```
@@ -121,6 +122,9 @@ headers. The games (`rp/src/game_*.c`) can stay or go.
   `target_link_libraries` unless you use the SIO interpolator.)
 - **`rp/src/emul.c`** — the main loop currently drives the demo
   dispatcher; replace that with your own init + render (see §4).
+- **`rp/src/aconfig.c`** — change the default of `ACONFIG_PARAM_FOLDER`, your
+  app's own folder on the SD card, to a name no other app uses. The build stops
+  if your repository still has the template's, `/test-fb`.
 - **`desc/app.json`** — set your app's `uuid` (must match the UUID you
   pass to `build.sh`) and name/description.
 
@@ -336,7 +340,8 @@ They show what a game needs beyond the section above:
 
 ## 5. Audio (`audio.h`)
 
-On an STE or a Mega STE the sound goes through the DMA sound chip (8-bit,
+Where the machine has the DMA sound chip (its `_SND` cookie says so: an
+STE, a Mega STE, a TT, a Falcon) the sound goes through it (8-bit,
 12,517 Hz, no interrupt per sample); on a plain ST or Mega ST it goes
 through the YM2149 (~6-bit, 5,585 Hz). Those are the 50 fps profile's
 rates; the 25 fps profile doubles and quadruples them (below). The template picks the output at
@@ -374,6 +379,14 @@ audio_set_pcm_callback(my_pcm, AUDIO_DMA_RATE_HZ);
 `audio_prefer_ym(true)` keeps an STE on the YM from its next boot;
 `audio_uses_dma()` says which output plays.
 
+On a TT the internal speaker is off while your app runs (the sound goes
+to the TT's audio outputs) and comes back as TOS had it on the way out to
+GEM.
+
+A TT and a Falcon run the app in ST low, at their own screen's frequency
+(about 60 Hz on VGA, not 50), and get their video mode back on the way out.
+Move things by time, not by frame, if their speed matters.
+
 ### Generate audio live (callback)
 
 For dynamic sound in YM pairs, install a fill callback. The library asks it
@@ -404,7 +417,7 @@ trade at compile time with `APP_PROFILE` (`rp/src/include/profile.h`):
 |---|---|---|
 | Frames | every VBL: 50 fps | every second VBL: 25 fps, on every machine |
 | YM (plain ST, Mega ST) | 5,585 Hz | 21,943 Hz |
-| DMA chip (STE, Mega STE) | 12,517 Hz | 25,033 Hz |
+| DMA chip (STE, Mega STE, TT, Falcon) | 12,517 Hz | 25,033 Hz |
 | Good for | arcade games, full-screen effects | story games, laserdisc-style |
 
 ```bash
@@ -500,17 +513,24 @@ streamed audio, anything that won't fit in flash.
 `emul_start()` already does this (keep it; it's part of the boot block):
 
 ```c
-FATFS fsys;
-const char *folder = "/myapp";   // your app's working directory on the card
-if (sdcard_initFilesystem(&fsys, folder) != SDCARD_INIT_OK) {
+static FATFS fsys;
+SettingsConfigEntry *folder =    // "/myapp", your default in aconfig.c
+    settings_find_entry(aconfig_getContext(), ACONFIG_PARAM_FOLDER);
+if (sdcard_initFilesystem(&fsys, folder ? folder->value : "/") != SDCARD_INIT_OK) {
     // No card / unreadable. Decide: continue without SD, or treat as fatal.
 }
 ```
 
-`sdcard_initFilesystem()` mounts the card and creates `folder` if missing.
-In the stock template the folder name comes from per-app config
-(`ACONFIG_PARAM_FOLDER`, default `/test`) so it can be changed from Booster
-without recompiling — hard-code your own string if you prefer.
+`sdcard_initFilesystem()` mounts the card and creates the folder if missing.
+**Keep everything your app writes in that folder, and never in another app's.**
+Its name is the `FOLDER` setting. The template's default is `/test-fb`, where its
+demo menu looks for `DEMO.YMS`; your app changes it in `aconfig.c` (§2).
+A new default doesn't change the folder an installed app has stored, nor move
+any files.
+
+With the development UUID (`44444444-…`) the stored `FOLDER` is ignored and your
+default is always used: all the apps in development share one settings area, so
+the stored folder may be another app's.
 
 ### Then just use FatFs
 
@@ -616,6 +636,8 @@ addressing, and a dual-core band split via `fb_core1_dispatch()`.
 - **A constant both sides share** (a new block in the cartridge window, a new ROM3 signal) goes
   in `target/atarist/src/inc/sidecart_layout.s` and `rp/src/include/cart_shared.h`, with a row in
   `tests/host/test_layout.py`.
+- **In an emulated Atari**: EmuMD builds the firmware for your computer and runs it in Hatari, on an
+  ST, an STE and more, without a device: see `emu/README.md`.
 - **With a Raspberry Pi Debug Probe** on the RP's SWD and debug UART, `tools/dev/` builds, flashes
   and verifies from the host, captures the console, reads counters while the app runs, grabs the
   screen as a PNG and types on the ST's keyboard: see `tools/dev/README.md`.
@@ -627,6 +649,13 @@ addressing, and a dual-core band split via `fb_core1_dispatch()`.
 - `programming.md` — shared-region table + budget rules.
 - Official build/usage docs:
   <https://docs.sidecartridge.com/sidecartridge-multidevice/programming/>.
+
+## Credits
+
+[EmuMD](https://github.com/neilrackett/emumd), by [Neil Rackett](https://neilrackett.com/atarist),
+runs the firmware in EmuMD's fork of Hatari.
+
+Keep this credit in an app you make from this template.
 
 ## License
 
