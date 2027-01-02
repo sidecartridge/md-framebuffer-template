@@ -19,13 +19,18 @@
   joysticks dead until the next reset. They come back within a frame or two now.
 - Leaving to GEM gives TOS its colours back, and the app no longer leaves the keyboard set to
   report the shift keys with every key (`_conterm`).
+- SELECT held while switching on is looked at before anything else, the clock and the settings
+  included, and a pressed button is read ten more times, so a glitch does not open Booster.
 
 ### Settings
 
 - The global settings' defaults are read within their table, and every stored setting is looked
-  at, not only as many as there are defaults. One this firmware has no default for is still not
-  kept, and a save drops it, as before.
+  at, not only as many as there are defaults. Among an app's own settings, one it has no default
+  for is still not kept, and a save drops it, as before.
 - A stored key is read within its bounds.
+- Leaving for Booster (`st_session_return_to_booster()`) no longer writes the global settings, which
+  are Booster's: it saves the app's own mode and jumps, as md-microfirmware-template does. Only the
+  factory reset, SELECT held for 10 seconds, still erases them. Not tried yet on a real machine.
 
 ### Tools
 
