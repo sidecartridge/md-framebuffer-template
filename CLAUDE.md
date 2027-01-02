@@ -21,7 +21,7 @@ information, not the pointer (e.g. "the dual-core split in
 touch a comment that cites an epic/story, rephrase it. Traceability runs one
 way only: the local story notes record the commit hashes. Before tagging a
 release, check with
-`git grep -nIiE "\b(epic|story|iteration)[ -]?[0-9]|docs/epics" -- ':!CLAUDE.md' ':!AGENTS.md' ':!.gitignore'`
+`git grep -nIiP "\b(epic|story|iteration)[ -]?[0-9]|docs/epics" -- ':!CLAUDE.md' ':!AGENTS.md' ':!.gitignore'`
 (it must come back empty). This is a hard rule.
 
 ## What this repo is
