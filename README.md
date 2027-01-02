@@ -59,12 +59,11 @@ the m68k side.
 
 **Hold the cartridge SELECT button while powering on** (or while resetting
 the Pico) to jump straight into the **Booster** app — the SidecarTridge
-configurator menu — *before* this app runs. `main.c` reads SELECT at boot
-and, if it's held, calls `reset_jump_to_booster()` immediately:
+configurator menu — *before* this app runs. The first lines of `main()`
+read SELECT and, if it's held, jump:
 
 ```c
-select_configure();
-if (select_detectPush()) {
+if (select_heldAtStart()) {
     reset_jump_to_booster();   // never returns
 }
 ```
