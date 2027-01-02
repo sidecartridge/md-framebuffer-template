@@ -71,7 +71,7 @@ minimal `emul.c` + `CMakeLists.txt`. The manual steps:
    `audio_render_frame()` calls. Drop `#include "demo.h"`.
 4. **`rp/src/aconfig.c`**: change the default of `ACONFIG_PARAM_FOLDER` to a
    folder name no other app uses (`apply.sh` does not do this; the build
-   stops in a repository that still has the template's).
+   stops in a repository that still has the template's, `/test-fb`).
 5. **`desc/app.json`**: set your `uuid` (must match the UUID passed to
    `build.sh`).
 

@@ -124,7 +124,7 @@ headers. The games (`rp/src/game_*.c`) can stay or go.
   dispatcher; replace that with your own init + render (see §4).
 - **`rp/src/aconfig.c`** — change the default of `ACONFIG_PARAM_FOLDER`, your
   app's own folder on the SD card, to a name no other app uses. The build stops
-  if your repository still has the template's.
+  if your repository still has the template's, `/test-fb`.
 - **`desc/app.json`** — set your app's `uuid` (must match the UUID you
   pass to `build.sh`) and name/description.
 
@@ -545,7 +545,8 @@ if (sdcard_initFilesystem(&fsys, folder ? folder->value : "/") != SDCARD_INIT_OK
 
 `sdcard_initFilesystem()` mounts the card and creates the folder if missing.
 **Keep everything your app writes in that folder, and never in another app's.**
-Its name is the `FOLDER` setting, whose default you change in `aconfig.c` (§2).
+Its name is the `FOLDER` setting. The template's default is `/test-fb`, where its
+demo menu looks for `DEMO.YMS`; your app changes it in `aconfig.c` (§2).
 A new default doesn't change the folder an installed app has stored, nor move
 any files.
 
