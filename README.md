@@ -57,9 +57,10 @@ the m68k side.
 
 ### Jumping to the Booster configurator
 
-**Hold the cartridge SELECT button while powering on** (or while resetting
-the Pico) to jump straight into the **Booster** app — the SidecarTridge
-configurator menu — *before* this app runs. The first lines of `main()`
+**Hold SELECT, switch on, count to two, let go**: the device goes straight to
+the **Booster** app — the SidecarTridge configurator menu — *before* this app
+runs. Don't wait for Booster to appear: its screen may be late, and SELECT
+held for 10 seconds is the factory reset. The first lines of `main()`
 read SELECT and, if it's held, jump:
 
 ```c
