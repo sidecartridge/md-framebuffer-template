@@ -16,7 +16,9 @@
 #include "demo.h"
 
 #include <stdint.h>
+#include <string.h>
 
+#include "aconfig.h"
 #include "audio.h"
 #include "audio_sample.h"
 #include "cart_shared.h"
@@ -335,11 +337,24 @@ static void return_to_booster(void) {
   st_session_return_to_booster();
 }
 
+/* DEMO.YMS in the app's own folder on the SD card; negative without it. */
+static int play_demo_yms(void) {
+  const SettingsConfigEntry *folder =
+      settings_find_entry(aconfig_getContext(), ACONFIG_PARAM_FOLDER);
+  if (folder == NULL) return -1;
+  static const char name[] = "/DEMO.YMS";
+  char path[SETTINGS_MAX_VALUE_LENGTH + sizeof(name)];
+  size_t len = strnlen(folder->value, SETTINGS_MAX_VALUE_LENGTH);
+  memcpy(path, folder->value, len);
+  memcpy(path + len, name, sizeof(name));
+  return audio_play_yms_file(path);
+}
+
 void demo_menu_music(void) {
   /* A .YMS file from the app folder first; on any failure (no SD, file
    * missing, bad header, rate mismatch) the baked-in Ghostbusters G1
    * jingle, so the menu always has sound. */
-  if (audio_play_yms_file("DEMO.YMS") < 0) {
+  if (play_demo_yms() < 0) {
     audio_play_loop(audio_sample_data, (uint32_t)sizeof(audio_sample_data));
   }
 }
@@ -514,7 +529,7 @@ uint32_t demo_dispatcher_devhook(uint16_t commandId, const uint16_t *payload,
     case DEVHOOKS_APP_TONE:
       if (arg == 0u) {
         DPRINTF("dispatcher: host -> tone off, DEMO.YMS\n");
-        return audio_play_yms_file("DEMO.YMS") == 0 ? 1u : 0u;
+        return play_demo_yms() == 0 ? 1u : 0u;
       }
       DPRINTF("dispatcher: host -> tone %u Hz\n", (unsigned)arg);
       s_tone_step = (uint32_t)(((uint64_t)arg << 32) / AUDIO_DMA_RATE_HZ);

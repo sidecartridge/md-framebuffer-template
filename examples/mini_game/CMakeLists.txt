@@ -259,6 +259,9 @@ add_definitions(-DRELEASE_DATE="${RELEASE_DATE}")
 # made on different days differed; it is RELEASE_DATE instead.
 add_definitions(-DPICO_PROGRAM_BUILD_DATE="${RELEASE_DATE}")
 
+# Stops an app that still has the template's folder on the SD card
+include(${CMAKE_CURRENT_LIST_DIR}/app_folder.cmake)
+
 # Pass the APP_UUID_KEY to the C compiler
 if(DEFINED ENV{APP_UUID_KEY} AND NOT "$ENV{APP_UUID_KEY}" STREQUAL "")
     message(STATUS "Using APP_UUID_KEY from environment: $ENV{APP_UUID_KEY}")

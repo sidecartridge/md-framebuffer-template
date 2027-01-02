@@ -69,7 +69,10 @@ minimal `emul.c` + `CMakeLists.txt`. The manual steps:
    `while (true)` loop) with your own init + render loop. Keep everything
    above it (the boot sequence) and the `fb_pump_rom3()` / `ikbd_pump()` /
    `audio_render_frame()` calls. Drop `#include "demo.h"`.
-4. **`desc/app.json`**: set your `uuid` (must match the UUID passed to
+4. **`rp/src/aconfig.c`**: change the default of `ACONFIG_PARAM_FOLDER` to a
+   folder name no other app uses (`apply.sh` does not do this; the build
+   stops in a repository that still has the template's).
+5. **`desc/app.json`**: set your `uuid` (must match the UUID passed to
    `build.sh`).
 
 `examples/hello_text/emul.c` is a ready-made stripped `emul.c` to copy;
@@ -127,8 +130,9 @@ recompiling): defaults live in `rp/src/aconfig.c` `defaultEntries[]` as
 `aconfig.h`. Read: `settings_find_entry(aconfig_getContext(), "KEY")` →
 `->value` (always a string; `atoi()` for ints). Write:
 `settings_put_string` / `_integer` / `_bool(aconfig_getContext(), "KEY",
-v)` then `settings_save(aconfig_getContext(), true)`. (This is how the SD
-folder name `ACONFIG_PARAM_FOLDER` is supplied.)
+v)` then `settings_save(aconfig_getContext(), true)`. `ACONFIG_PARAM_FOLDER`
+is the app's own SD folder: keep every file there, never in another app's.
+With the development UUID the stored one is ignored and the default used.
 
 **The ST's boot** (`st_session.h`): `st_session_consume_boot()` is true once
 per ST boot (restart your app's state). `st_session_veto_boot("reason")`
